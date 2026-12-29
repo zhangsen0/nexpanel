@@ -43,7 +43,8 @@ Target: a user-provided test VM, CentOS Stream 9, Linux 5.14 x86_64,
 systemd 249. Core ran as root with a temporary data directory and
 loopback-only listener.
 
-The scripted integration run passed 43 checks:
+The scripted integration run on the final `paneld-linux-amd64` build passed
+52 checks:
 
 * login, session, CSRF rejection, audit listing;
 * dynamic navigation and builtin plugin manifest/NVM execution;
@@ -59,6 +60,12 @@ The scripted integration run passed 43 checks:
 * read-only role restrictions (write denied, write-requiring menus hidden);
 * sandboxed plugin UI response with `sandbox allow-scripts` CSP and the Shell
   bridge asset.
+* market refresh, catalog listing, package download/signature verification,
+  install, invocation and uninstall from the live static market;
+* update metadata signature verification (no update available for 0.1.0).
+
+The same run after replacing the binary also confirmed that the Owner account,
+audit history and configuration persisted across a restart.
 
 The temporary service, test files, test user and test scripts were removed.
 
@@ -101,15 +108,28 @@ Build: Linux arm64, `CGO_ENABLED=0`, default `GOMAXPROCS=1`,
 * after 20 rounds of login/navigation/dashboard/process/file API calls:
   **11.9 MiB RSS**, 11.9 MiB VmHWM
 
-Remote x86_64 instance after the full integration run (build before the
-default `GOMAXPROCS=1` change) reported **15.7 MiB RSS**. Both are within the
+Remote x86_64 instance after the full integration run reported **14.9 MiB
+RSS**, 7 OS threads. Both are within the
 architecture's 32/64 MiB initial targets. A 1 GiB download/decompression
 benchmark and 72-hour soak were not run in this delivery.
 
 ## UI
 
-All shell and plugin JavaScript passes `node --check`. A headless Chromium
-image was present, but the environment lacks required shared libraries
-(`libglib-2.0`, `libnss3`, X11 libraries), so rendered browser interaction
-could not be automated. The shell was exercised through its live HTTP API and
-static/iframe endpoints; manual browser verification remains a follow-up.
+All shell and plugin JavaScript passes `node --check`.
+
+Chromium headless was run with a locally extracted library/font set (not
+shipped with NexPanel). The browser smoke test exercised the real UI:
+
+1. login via the login form;
+2. dashboard iframe handshake, bridge invocation and metric rendering;
+3. file-manager iframe and directory listing;
+4. process-manager iframe and process table;
+5. task-center and plugin-center iframes;
+6. fixed plugin market shell page and settings/capability page;
+7. mobile 390px drawer navigation;
+8. logout returning to the login screen.
+
+The run produced no console errors, no failed requests and no CSP violations
+(the only observed error in an intermediate run was an expected HTTP 501 from
+the intentionally disabled update source in that test configuration).
+Screenshots are under `docs/screenshots/`.

@@ -131,6 +131,8 @@ CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build ./cmd/paneld
 
 集成测试覆盖认证/CSRF、RBAC、插件调用、内置文件管理、权限边界、禁用内置插件、审计；市场、归档、签名、存储恢复、NVM 资源限制、OS 适配器与更新器各有单元测试。`go test -race` 需要 C 编译器；本环境未安装 gcc，因此在 CI/带 gcc 的机器上运行。
 
+本次交付的自动测试、CentOS Stream 9 实机测试、浏览器测试与内存数据记录在 [docs/test-evidence.md](docs/test-evidence.md)。
+
 ## 当前边界（明确不做假成功）
 
 - Linux 的 `NetworkApply`、`FirewallApply`、`SchedulerApply` 返回 `UNSUPPORTED`，需要先完成架构要求的“临时应用→探测→确认→提交/自动回滚”事务；不会用任意命令替代。
