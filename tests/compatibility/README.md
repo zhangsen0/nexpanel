@@ -36,9 +36,10 @@ Notes:
   verification on a real Windows Server.
 * A Rocky Linux 9 container rootfs download was attempted but was too slow on
   this VM; the RHEL-family path is covered by the CentOS Stream 9 host run.
-* Ubuntu and Alpine rows were captured at the ACL milestone. The final
-  market-only release was measured on the CentOS host (embedded_plugins:0) and
-  the nine official plugins were installed live from the official market; the
+* Ubuntu and Alpine rows were captured at the ACL milestone. Final releases
+  were measured on the CentOS host (embedded_plugins:0), including automatic
+  preinstall of the latest stable official core plugins from the official
+  market on a fresh data directory; the
   stream/container/database primitives were covered by unit tests and
   injected-service integration tests rather than by re-running the minimal
   rootfs matrix. The Windows row is from the provider milestone, before the

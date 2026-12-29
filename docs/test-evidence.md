@@ -119,14 +119,14 @@ All plugin sources now live in
 - `scripts/sync-builtins.sh` is now test-fixture-only; production `paneld` does
   not embed the core `builtin-plugins/` directory.
 
-## Final market-only plugin deployment (62 VM)
+## Market-only plugin deployment milestone (62 VM)
 
-The final `paneld-linux-amd64` release (self-test:
-`{"embedded_plugins":0,...}`) was installed on the 62 test VM. The production
-binary was verified to have no embedded-plugin dependency with
-`go list -deps ./cmd/paneld` and the installed `--self-test`/`--doctor` reported
-no embedded plugins. The panel then started from zero installed plugins and
-used the built-in market shell page and official market:
+This milestone established that every plugin is a market package with no
+embedded plugin implementation. The production binary was verified to have no
+embedded-plugin dependency with `go list -deps ./cmd/paneld`; the installed
+`--self-test`/`--doctor` reported no embedded plugins. At that milestone the
+panel started from zero installed plugins and used the built-in market shell
+page to install from the official market manually:
 
 * `POST /api/v1/market/refresh` listed 12 official-market plugins;
 * the nine official plugins (`core.dashboard`, `core.file-manager`,
@@ -151,8 +151,37 @@ used the built-in market shell page and official market:
 
 The previous provider-milestone live checks (podman 5.8.5, mariadb 10.5.29,
 psql 13.23, real `/etc/passwd`/`/etc/group` reads and the signed transfer
-download) remain in the record; the final market-installed providers are the
-same code published as official packages, now decoupled from the core binary.
+download) remain in the record; the market-installed providers are the same
+code published as official packages, decoupled from the core binary.
+
+## Automatic latest core-plugin preinstall (final)
+
+Automatic preinstall was added after the market-only milestone. The core still
+embeds no plugin implementation; it auto-installs missing official core plugins
+from the trusted official market at the latest stable version during installer
+setup and first service start.
+
+* The 62 installer upgrade ran the new preinstall step and printed
+  `official core plugins are installed`; the nine already-installed market
+  versions were preserved unchanged.
+* A fresh temporary data directory on 62 was initialized with a new temporary
+  config and owner, then `paneld --preinstall-core-plugins` ran without any
+  manual plugin API calls. It reported success and materialized all nine
+  `core.*` plugin directories at version `1.0.0`, which is the current latest
+  stable version in the market.
+* A temporary paneld server on that fresh data directory returned all nine
+  plugins as `ACTIVE`, version `1.0.0`, `builtin:false` through
+  `/api/v1/plugins`.
+* The temporary data/server were removed after the test; the production 62
+  panel remained active with its nine market-installed plugins.
+* Preinstall markers are written per plugin ID after success. Existing
+  installed plugins, including market-updated versions, are skipped; a core
+  update therefore does not replace installed plugin versions. A plugin an
+  administrator removes later is not silently reinstalled on subsequent starts.
+* The installer now writes its runtime download mirror into a fresh
+  config (`download.proxies`) and supports `NEXPANEL_PREINSTALL=0` to skip the
+  automatic preinstall step. The preinstall path was also covered by a unit
+  test for completed per-ID markers.
 
 ## Memory
 
