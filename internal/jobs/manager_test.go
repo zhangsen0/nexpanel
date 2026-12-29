@@ -207,7 +207,13 @@ func TestCancelRunningAndQueued(t *testing.T) {
 		t.Fatalf("Cancel already cancelled: %v", err)
 	}
 
-	// Queue a job without available concurrency by cancelling it before it runs.
+	// Hold the per-plugin concurrency slot with a running job, then verify a
+	// queued job can be cancelled before it starts.
+	blocker, err := m.Submit(Spec{PluginID: "p", Handler: "block"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitState(t, m, blocker.ID, StateRunning, 2*time.Second)
 	queued, err := m.Submit(Spec{PluginID: "p", Handler: "block"})
 	if err != nil {
 		t.Fatal(err)
@@ -219,6 +225,10 @@ func TestCancelRunningAndQueued(t *testing.T) {
 	if q.State != StateCancelled || q.ErrorCode != errs.TaskCancelled {
 		t.Fatalf("queued job = %+v", q)
 	}
+	if err := m.Cancel(blocker.ID); err != nil {
+		t.Fatalf("Cancel blocker: %v", err)
+	}
+	waitState(t, m, blocker.ID, StateCancelled, 2*time.Second)
 	// A finished job cannot be cancelled.
 	if err := m.Cancel("missing"); err == nil {
 		t.Fatal("Cancel missing should fail")
