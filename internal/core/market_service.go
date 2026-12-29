@@ -741,8 +741,10 @@ func (s *MarketService) Install(ctx context.Context, sc capability.Context, plug
 	if _, err := archive.SafeExtract(archivePath, staging, archive.Options{}); err != nil {
 		return nil, errs.Wrap(err)
 	}
+	official := chosen.st.Src.ID == "official"
 	vr, verr := verifier.VerifyDir(staging, verifier.Options{
 		CoreVersion: s.coreVersion, Platform: s.platform, KnownCapabilities: rbac.KnownSet(),
+		AllowCoreNamespace: official,
 	})
 	if verr != nil {
 		return nil, errs.Wrap(verr)
@@ -789,6 +791,7 @@ func (s *MarketService) Install(ctx context.Context, sc capability.Context, plug
 	}
 	res, ierr := s.plugins.Install(ctx, rc, manager.Candidate{
 		Dir: staging, Manifest: *m, ArchiveSHA256: dlRes.SHA256, KeyID: rv.KeyID,
+		Official: official,
 	}, approve)
 	if ierr != nil {
 		return nil, ierr

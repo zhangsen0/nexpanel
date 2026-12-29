@@ -2850,27 +2850,14 @@
   }
 
   function fallbackHomeRoute() {
-    return "/plugins/core.dashboard/overview";
+    // No plugin is bundled with the core. Until the optional dashboard plugin
+    // is installed, the home target is the built-in plugin market page.
+    return "/market";
   }
 
   function fallbackNavigation() {
     return {
-      groups: [
-        {
-          id: "system",
-          title: "系统管理",
-          icon: "server",
-          order: 300,
-          direct: false,
-          directRoute: null,
-          items: [
-            { id: "processes", title: "进程管理", icon: "activity", route: "/plugins/core.process-manager/processes", plugin_id: "core.process-manager", route: "processes", order: 10 },
-            { id: "services", title: "服务管理", icon: "server", route: "/plugins/core.process-manager/services", plugin_id: "core.process-manager", route: "services", order: 20 },
-            { id: "files", title: "文件管理", icon: "folder", route: "/plugins/core.file-manager/files", plugin_id: "core.file-manager", route: "files", order: 30 },
-            { id: "plugin-center", title: "插件中心", icon: "store", route: "/plugins/core.plugin-center/market", plugin_id: "core.plugin-center", route: "market", order: 40 }
-          ]
-        }
-      ],
+      groups: [],
       fixed: [
         { id: "home", title: "首页", icon: "home", route: fallbackHomeRoute(), order: 0 },
         { id: "market", title: "插件市场", icon: "store", route: "/market", order: 900 },

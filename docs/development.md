@@ -14,7 +14,7 @@ CGO_ENABLED=0 go build -o bin/nexpanel ./cmd/nexpanel
 ```
 
 `paneld --doctor` performs local, no-network diagnostics for startup readiness:
-storage, NVM, embedded plugins, OS identity/capability detection and loopback
+storage, NVM, embedded-plugin independence (production starts without bundled plugins), OS identity/capability detection and loopback
 listening. It is used by the distribution compatibility checks.
 
 `paneld` never reads environment proxy variables. Configure proxies explicitly
@@ -23,9 +23,11 @@ HTTP CONNECT proxy) if the host needs one.
 
 Plugin sources live in the separate
 [`nexpanel-plugins`](https://github.com/zhangsen0/nexpanel-plugins) monorepo.
-Do not add or edit plugin projects in this core checkout except the generated
-`builtin-plugins/` snapshot; use `nexpanel-plugins/scripts/sync-builtins.sh`
-to refresh the snapshot.
+The production `paneld` binary embeds and loads no plugins. All plugins,
+including official `core.*` plugins, are installed and updated independently
+from the plugin market. The core `builtin-plugins/` directory is only a test
+fixture snapshot and is not linked into production; do not use it as the
+plugin source of truth.
 
 ## Tests
 

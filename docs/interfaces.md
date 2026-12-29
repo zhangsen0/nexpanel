@@ -11,7 +11,8 @@ Implemented by `internal/plugin/manifest`. JSON fields are strict
 `platforms`, `entrypoints`.
 
 * `id`: lower-case reverse-domain identifier, 2..128 chars. `core.` is reserved
-  for builtins.
+  for official plugins and is accepted only from the trusted official market
+  source; the core binary embeds no plugins.
 * `version` and `min_core_version`: SemVer.
 * `platforms`: subset of `linux/amd64`, `linux/arm64`, `windows/amd64`.
 * `entrypoints`: name -> NVM function name. `api` is the optional dispatcher.
@@ -168,9 +169,9 @@ automatic connectivity probe. Every operation re-checks the current user's
 capability and the plugin's approved capabilities.
 
 Filesystem capabilities additionally require an administrator-approved root
-list. The default root list is empty for third-party plugins; builtin
-`core.file-manager` gets a configured root (default `/` on Linux). Paths are
-cleaned and checked after symlink resolution.
+list. The default root list is empty for third-party plugins; the installed
+`core.file-manager` plugin gets a configured root (default `/` on Linux).
+Paths are cleaned and checked after symlink resolution.
 
 Permission and ACL reads return the portable `FilePermissions` (`mode`,
 `owner`, `group`) and `ACLEntry` list. Permission writes update `mode`,
@@ -189,7 +190,7 @@ filesystem capabilities.
 
 The `container.*`, `database.*`, `system.user.*`, `system.group.*` and
 `backup.*` capabilities in the schema are marked `"provider": true`: their
-implementations are builtin service plugins, not core switch cases. The
+implementations are official market service plugins, not core switch cases. The
 core implements only the low-level `container.runtime`, `database.client`,
 `system.account.*` and `filesystem.*` primitives listed above.
 
@@ -206,8 +207,9 @@ through `FileRootsPluginID`, so a service plugin cannot widen the path scope of
 the plugin that called it.
 
 The official providers are `core.container-service`, `core.database-service`,
-`core.user-service` and `core.backup-service`; they have no UI and are active
-by default. `filesystem.transfer`/`backup.transfer` create short-lived signed
+`core.user-service` and `core.backup-service`; they have no UI and are
+installed/updated independently from the official plugin market (the core
+binary embeds no plugins). `filesystem.transfer`/`backup.transfer` create short-lived signed
 bearer URLs served by `GET|PUT /api/v1/transfers/{token}` outside session
 authentication; tokens are redacted from access logs, upload tokens are
 one-time and size-limited. See [service-providers.md](service-providers.md) for
@@ -275,7 +277,7 @@ utilities; Windows uses Win32 netapi32 APIs for local accounts and groups.
 Passwords are passed through stdin or Win32 buffers, never argv, logs or error
 text, and root/Administrator/UID-0/critical-group guards apply. These methods
 back the low-level `system.account.read`/`system.account.write` capabilities
-consumed by the builtin `core.user-service` provider plugin.
+consumed by the official `core.user-service` provider plugin.
 
 ## 5. Storage
 

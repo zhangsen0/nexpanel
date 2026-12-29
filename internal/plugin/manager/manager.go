@@ -249,6 +249,9 @@ type Candidate struct {
 	Manifest      manifest.Manifest
 	ArchiveSHA256 string
 	KeyID         string
+	// Official is set by the market installer only when the package came from
+	// the trusted official market source. It permits the reserved core. prefix.
+	Official bool
 }
 
 // Install activates a candidate package. For an already installed plugin this
@@ -258,12 +261,13 @@ func (m *Manager) Install(ctx context.Context, rc hostapi.RequestContext, cand C
 	if cand.Dir == "" {
 		return nil, errs.Invalid("缺少解压目录")
 	}
-	if strings.HasPrefix(cand.Manifest.ID, "core.") {
-		return nil, errs.New(errs.Conflict, "内置插件只能随核心更新")
+	if strings.HasPrefix(cand.Manifest.ID, "core.") && !cand.Official {
+		return nil, errs.New(errs.Conflict, "core.* 插件只能从官方插件市场安装")
 	}
 	issues := cand.Manifest.Validate(manifest.ValidateOptions{
 		CoreVersion: m.opts.CoreVersion, Platform: m.opts.Platform, KnownCapabilities: m.opts.KnownCaps,
 		ProviderCapabilities: m.opts.ProviderCaps,
+		AllowCoreNamespace:   cand.Official,
 	})
 	if len(issues) > 0 {
 		return nil, &errs.Error{Code: errs.PluginInvalid, Message: "插件清单无效: " + issues.Error()}

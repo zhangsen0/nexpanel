@@ -21,7 +21,6 @@ import (
 	"syscall"
 	"time"
 
-	builtin "github.com/zhangsen0/nexpanel/builtin-plugins"
 	"github.com/zhangsen0/nexpanel/internal/auth"
 	"github.com/zhangsen0/nexpanel/internal/bootstrap"
 	"github.com/zhangsen0/nexpanel/internal/config"
@@ -186,12 +185,10 @@ func serve(cfg config.Config, f flags) error {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	platform := runtime.GOOS + "/" + runtime.GOARCH
-	app, err := core.New(ctx, cfg, core.Options{
-		BuiltinProvider: builtin.Provider{
-			CoreVersion: config.Version, Platform: platform, KnownCaps: rbac.KnownSet(),
-		},
-	})
+	// Production starts with no embedded plugins. Every plugin, including the
+	// official core.* set, is installed and updated independently from the
+	// plugin market.
+	app, err := core.New(ctx, cfg, core.Options{})
 	if err != nil {
 		return err
 	}
@@ -262,15 +259,13 @@ func readSecretFile(path string) (string, error) {
 }
 
 type selfTestResult struct {
-	Storage      bool
-	NVM          bool
-	Builtins     bool
-	BuiltinCount int
-	Errors       []string
+	Storage bool
+	NVM     bool
+	Errors  []string
 }
 
 func (r selfTestResult) OK() bool {
-	return r.Storage && r.NVM && r.Builtins
+	return r.Storage && r.NVM
 }
 
 func runSelfTest() selfTestResult {
@@ -284,12 +279,6 @@ func runSelfTest() selfTestResult {
 		res.Errors = append(res.Errors, "nvm: "+err.Error())
 	} else {
 		res.NVM = true
-	}
-	if n, err := checkBuiltinSelfTest(); err != nil {
-		res.Errors = append(res.Errors, "builtin_plugins: "+err.Error())
-	} else {
-		res.Builtins = true
-		res.BuiltinCount = n
 	}
 	return res
 }
@@ -352,21 +341,6 @@ func checkNVMSelfTest() error {
 	return nil
 }
 
-func checkBuiltinSelfTest() (int, error) {
-	// manifest self-test: verify embedded builtins load and all modules decode.
-	provider := builtin.Provider{CoreVersion: config.Version, Platform: runtime.GOOS + "/" + runtime.GOARCH, KnownCaps: rbac.KnownSet()}
-	bs, err := provider.Builtins()
-	if err != nil {
-		return 0, err
-	}
-	for _, b := range bs {
-		if _, err := nvm.Decode(b.Module); err != nil {
-			return len(bs), fmt.Errorf("%s module: %w", b.Manifest.ID, err)
-		}
-	}
-	return len(bs), nil
-}
-
 // selfTest exercises storage and the NVM in an isolated temporary directory.
 // It performs no network access, starts no listeners and never touches the
 // configured production data directories.
@@ -376,7 +350,7 @@ func selfTest() error {
 		return errors.New(strings.Join(res.Errors, "; "))
 	}
 	// JSON stdout stays machine-readable for release smoke tests.
-	b, _ := json.Marshal(map[string]any{"ok": true, "storage": true, "nvm": true, "builtin_plugins": res.BuiltinCount, "version": config.Version})
+	b, _ := json.Marshal(map[string]any{"ok": true, "storage": true, "nvm": true, "embedded_plugins": 0, "version": config.Version})
 	fmt.Println(string(b))
 	return nil
 }
@@ -394,9 +368,9 @@ func doctor() error {
 		"runtime_arch": runtime.GOARCH,
 		"go_version":   runtime.Version(),
 		"checks": map[string]any{
-			"storage":         res.Storage,
-			"nvm":             res.NVM,
-			"builtin_plugins": map[string]any{"ok": res.Builtins, "count": res.BuiltinCount},
+			"storage":          res.Storage,
+			"nvm":              res.NVM,
+			"embedded_plugins": map[string]any{"ok": true, "count": 0},
 		},
 	}
 	var problems []string

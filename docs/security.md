@@ -39,8 +39,12 @@ capability set.
 
 Plugin manifests declare capabilities, not grants. Market installation
 requires approval of each capability that is not already granted to an
-installed version. Approval is audited. Builtin capabilities are trusted only
-because their code is embedded in the signed core binary.
+installed version. Approval is audited. There are no embedded production
+plugins: even official `core.*` plugins are signed market packages installed
+by an administrator. The `core.` namespace is accepted only from the trusted
+official market source; a third-party market cannot supply `core.*` IDs. The
+signed core binary provides the plugin runtime, capability broker and system
+primitives, not plugin business logic.
 
 ## Plugin capability providers
 
@@ -56,8 +60,9 @@ they do not inherit extra user permissions. File operations through a
 provider keep the consumer's approved filesystem roots, so a provider cannot
 widen the caller's path scope.
 
-Installing or enabling a provider plugin is a privileged operation. Official
-providers are built-in and non-uninstallable; third-party providers must be
+Installing or enabling a provider plugin is a privileged operation. The
+official providers are signed official-market plugins installed by an
+administrator, not embedded in the core; third-party providers must be
 explicitly trusted and are subject to the same manifest, signature, approval
 and audit checks.
 
@@ -86,9 +91,10 @@ code and their own `ui/`/`assets/` plus the Shell's `/static/plugin-bridge.js`.
 All host paths are made absolute, cleaned, and resolved against approved
 roots. Symlinks are resolved for existing paths and the nearest existing
 ancestor for new paths. The resolved path must stay inside an approved root.
-Third-party plugins have no filesystem roots by default. The builtin file
-manager defaults to `/` on Linux (or `C:\` on Windows) and can be restricted
-with `file_roots`. Capabilities also require a user role that grants them.
+Third-party plugins have no filesystem roots by default. The installed
+`core.file-manager` plugin defaults to `/` on Linux (or `C:\` on Windows) and
+can be restricted with `file_roots`. Capabilities also require a user role
+that grants them.
 Writes are bounded, use temporary files + fsync + rename and never accept
 setuid/setgid mode bits.
 

@@ -97,8 +97,10 @@ Validates a directory or a `.nxp` package:
 * for directories with source, the existing `module.nvm` must match the
   current source (run `plugin build` after edits).
 
-Use `--builtin` only for `core.*` builtin plugins; the reserved namespace is
-rejected otherwise.
+The historical `--builtin` flag means "allow the official `core.*` namespace"
+for release tooling; the namespace is rejected otherwise. `core.*` plugins are
+published through the official plugin market and are not embedded in the core
+binary.
 
 ### Service providers and provider capabilities
 
@@ -195,14 +197,16 @@ sdk.RenderHostAPIDoc()
 A small program that writes this string to `sdk/host_api.md` is sufficient to
 regenerate it; `sdk` tests fail when the committed document is stale.
 
-## Builtin plugin artifacts
+## Official plugin test fixtures
 
-The nine builtin plugins under `builtin-plugins/` use the same NexScript
-compiler and Host API as third-party plugins. They are a synchronized runtime
-snapshot of `plugins/core/` in the
-[`nexpanel-plugins`](https://github.com/zhangsen0/nexpanel-plugins) monorepo;
-edit plugin sources there and run `scripts/sync-builtins.sh` to update this
-repository. The compiler is the only writer of `module.nvm`.
+The files under `builtin-plugins/` are a test-fixture snapshot of the official
+plugins from `plugins/core/` in the
+[`nexpanel-plugins`](https://github.com/zhangsen0/nexpanel-plugins) monorepo.
+They use the same NexScript compiler and Host API as third-party plugins and
+are used by core/SDK tests only. Production `paneld` embeds and loads no
+plugins: all official `core.*` plugins are signed market packages installed and
+updated independently through the official plugin market. Do not treat the
+fixture directory as a runtime plugin source snapshot.
 
 ## Tests
 
@@ -212,6 +216,6 @@ go vet ./sdk/... ./cmd/nexpanel/... ./tools/...
 ```
 
 The SDK tests include runtime execution of compiled modules in the real NVM,
-all builtin plugin compilations, all seven templates, reproducibility of
+all fixture-plugin compilations, all seven templates, reproducibility of
 packages and negative tests for traversal/forbidden files/undeclared
 capabilities/unsigned records.

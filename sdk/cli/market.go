@@ -133,13 +133,16 @@ func runMarketPreparePublish(args []string, stdout, stderr io.Writer) int {
 	if *channel != "stable" && *channel != "beta" {
 		return failf(stderr, "--channel must be stable or beta")
 	}
-	prep, err := prepareProject(*dir, false)
+	// Records for the official market may publish official core.* plugins.
+	// Third-party markets keep the reserved namespace blocked.
+	allowOfficialNamespace := *marketName == "official"
+	prep, err := prepareProject(*dir, allowOfficialNamespace)
 	if err != nil {
 		return failf(stderr, "%v", err)
 	}
 	artifact := filepath.Join(prep.Dir, "dist", fmt.Sprintf("%s-%s.nxp", prep.Manifest.ID, prep.Manifest.Version))
 	if !*noBuild {
-		built, err := buildProject(*dir, false, false)
+		built, err := buildProject(*dir, allowOfficialNamespace, false)
 		if err != nil {
 			return failf(stderr, "%v", err)
 		}

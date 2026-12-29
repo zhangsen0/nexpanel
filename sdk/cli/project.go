@@ -70,7 +70,10 @@ func validateOptions(schema *sdk.HostAPISchema, platform string, builtin bool) m
 		Platform:             platform,
 		KnownCapabilities:    schema.KnownCapabilityIDs(),
 		ProviderCapabilities: schema.ProviderCapabilityIDs(),
-		Builtin:              builtin,
+		// The CLI flag is named --builtin for historical release-tooling
+		// compatibility, but its meaning is now "allow the official core.
+		// namespace" rather than "this package is embedded in core".
+		AllowCoreNamespace: builtin,
 	}
 }
 

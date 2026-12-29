@@ -3,7 +3,8 @@
 This document defines the provider framework used by official service plugins
 to expose system capabilities to other plugins. The core keeps the native
 primitives and the authorization/audit boundary; high-level system domains are
-implemented by built-in plugins and consumed through the same Host API.
+implemented by market-distributed service plugins and consumed through the same
+Host API.
 
 ## Manifest
 
@@ -50,7 +51,7 @@ The user must have the *provided* capability and the consumer plugin must be
 approved for it. The provider plugin's own Host API calls use the provider's
 approved capabilities as service authority; the original user is retained for
 audit. Provider plugins are privileged service plugins (official providers are
-built-in and non-uninstallable). Core validates the consumer, user, provider,
+signed official-market plugins installed by an administrator). Core validates the consumer, user, provider,
 operation whitelist, recursion depth and provider state on every call.
 Provider internal calls are audited separately with the provider plugin id.
 
@@ -77,14 +78,18 @@ approval if requested by non-provider plugins):
 
 ## Official service plugins
 
+The four official service providers are distributed through the trusted official
+plugin market and installed/updated independently of the core binary. They are
+not embedded in production:
+
 - `core.container-service` provides `container.read`, `container.control`, `container.create` from `container.runtime`.
 - `core.database-service` provides `database.read`, `database.manage` from `database.client`.
 - `core.user-service` provides `system.user.read`, `system.user.write`, `system.group.read`, `system.group.write` from `system.account.read` / `system.account.write`.
 - `core.backup-service` provides `backup.stream`, `backup.archive`, `backup.transfer`, `backup.copy`, `backup.hash` from the `filesystem.*` primitives.
 
-All four are built-in plugins with no navigation UI; they are active by default
-and can be disabled by an administrator only when no active consumer requires
-their capabilities.
+All four are official-market plugins with no navigation UI; they are not
+embedded in the core and must be installed by an administrator. Once installed
+they can be disabled only when no active consumer requires their capabilities.
 
 ## Large-file transfer HTTP endpoints
 
@@ -185,7 +190,9 @@ Operations: `engines`, `databases`, `tables`, `users`, `execute`.
 | core.backup-service | backup.copy | copy | filesystem.copy |
 | core.backup-service | backup.hash | hash | filesystem.hash |
 
-All four provider plugins are built-ins without UI navigation. Their
-`capabilities` declare only the core primitive(s) they consume, and their
-`provides` declare the table above with version `1.0.0` and entrypoint
-`provide`.
+All four provider plugins have no UI navigation and are installed from the
+official market. Their `capabilities` declare only the core primitive(s) they
+consume, and their `provides` declare the table above with version `1.0.0` and
+the corresponding entrypoint. Installing them requires administrator approval
+of their low-level capabilities; the provider framework then routes consumer
+calls to them.

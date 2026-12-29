@@ -40,9 +40,10 @@ const (
 
 // Options supplies verification context and optional strictness switches.
 type Options struct {
-	CoreVersion       string
-	Platform          string
-	KnownCapabilities map[string]bool
+	CoreVersion        string
+	Platform           string
+	KnownCapabilities  map[string]bool
+	AllowCoreNamespace bool
 	// ManifestPath and ModulePath default to plugin.json and module.nvm.
 	ManifestPath string
 	ModulePath   string
@@ -124,9 +125,10 @@ func VerifyDir(dir string, opts Options) (*Result, error) {
 		return nil, invalid("read %s: %v", opts.ManifestPath, err)
 	}
 	m, issues := manifest.Validate(manifestRaw, manifest.ValidateOptions{
-		CoreVersion:       opts.CoreVersion,
-		Platform:          opts.Platform,
-		KnownCapabilities: opts.KnownCapabilities,
+		CoreVersion:        opts.CoreVersion,
+		Platform:           opts.Platform,
+		KnownCapabilities:  opts.KnownCapabilities,
+		AllowCoreNamespace: opts.AllowCoreNamespace,
 	})
 	if len(issues) > 0 {
 		code := errs.PluginInvalid

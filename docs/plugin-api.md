@@ -79,8 +79,11 @@ string literals.
 
 Market packages must pass signature, hash, manifest, NVM verifier and
 capability approval checks. Installation is transactional: old files stay
-active until the new version is staged, verified and switched. Builtin plugin
-ids (`core.*`) cannot be installed from a market.
+active until the new version is staged, verified and switched. The core does
+not embed plugins; the official `core.*` plugins are installed from the trusted
+official market. The `core.*` namespace is rejected from third-party market
+sources; all installed plugins, including official ones, can be updated,
+disabled, rolled back and uninstalled.
 
 ## UI
 

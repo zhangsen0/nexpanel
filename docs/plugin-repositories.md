@@ -8,23 +8,24 @@
 ```text
 nexpanel-plugins/
 ├── plugins/
-│   ├── core/           core.* 内置插件源码
+│   ├── core/           官方插件源码（core.*，由官方市场发布）
 │   ├── examples/       example.* 示例
 │   └── <category>/     后续官方插件
-├── scripts/            构建、校验、同步、市场记录
-├── docs/               仓库规划、发布、内置同步规则
+├── scripts/            构建、校验、市场记录
+├── docs/               仓库规划、发布规则
 ├── keys/               发布公钥（私钥绝不入库）
-└── .github/workflows/  CI、标签发布、内置同步
+└── .github/workflows/  CI、标签发布
 ```
 
-核心仓库 `builtin-plugins/` 是**同步生成的运行快照**，包含核心离线嵌入所需的
-`plugin.json`、`module.nvm`、`source/`、`ui/` 和 `README.md`。它不再作为内置
-插件的源码维护入口。修改内置插件的正确流程是：
+核心生产二进制**不嵌入也不自动加载任何插件**。所有插件（含 `core.*` 官方插件）
+都必须以签名包发布到官方市场，再由面板从市场独立安装、升级、回滚和卸载。核心
+`builtin-plugins/` 仅保留为单元/集成测试夹具，不参与发布二进制链接；同步脚本
+只用于更新测试夹具。修改官方插件的正确流程是：
 
 1. 在 `nexpanel-plugins/plugins/core/<name>/` 修改；
-2. 运行 `./scripts/sync-builtins.sh ../nexpanel`；
-3. 在核心仓库运行 `go test ./...`、`go vet ./...` 和 `paneld --self-test`；
-4. 提交同步 PR。
+2. 通过标签 `<plugin-id>-v<version>` 触发插件发布流水线；
+3. 将签名包、包签名和市场记录发布到官方市场；
+4. 在核心仓库仅同步测试夹具（如需要）并运行测试。
 
 ## 版本与发布
 
@@ -43,13 +44,13 @@ nexpanel-plugins/
 - Host API、NVM 格式、manifest、导航 schema 的变更必须先修改本仓库的
   [冻结接口](interfaces.md) 或提交 ADR；
 - 插件仓库适配新 ABI 后发布新版本；
-- 核心更新快照时只接受通过 `manifest`、NVM 校验和入口检查的产物；
-- 核心仓库的 CI 必须同时通过 `sdk/nexscript` 对内置插件的编译一致性测试。
+- 官方市场发布 `core.*` 包时仍须通过 `manifest`、NVM 校验和入口检查；
+- 核心仓库的 CI 使用测试夹具验证插件编译一致性，测试夹具不进入发布二进制。
 
 ## 安全边界
 
 - 源码仓库不运行任何市场服务；
 - 插件包不允许原生二进制、动态库、脚本或未声明下载器；
-- `core.*` 仅可由 `plugins/core/` 出品，市场发布流程拒绝 `core.*`；
+- `core.*` 仅可由 `plugins/core/` 出品，官方市场允许来自受信任官方源的 `core.*` 签名包，第三方市场不得提供 `core.*`；
 - 第三方/官方新插件必须通过管理员批准 capability 后才能激活；
 - 市场索引、插件记录、包摘要分别签名，不能只依赖 HTTPS 或 SHA-256。

@@ -13,9 +13,9 @@
 - **单二进制、零第三方 Go 依赖**：`CGO_ENABLED=0`，Go 标准库即可构建。
 - **受限 NVM 沙箱**：自研栈式字节码、静态验证、fuel/栈/内存/超时/输出限制，无 FFI、socket、进程或文件系统指令。
 - **插件即功能**：插件由 SDK 编译为 `module.nvm`，清单声明权限与一级/二级导航；安装启用后菜单自动出现。
-- **插件单仓库维护**：内置、示例和官方插件源码统一在 [`nexpanel-plugins`](https://github.com/zhangsen0/nexpanel-plugins)，核心仓库只保留同步生成的嵌入快照。
+- **插件全部独立发布**：所有插件（包括 `core.*` 官方插件和示例插件）源码统一在 [`nexpanel-plugins`](https://github.com/zhangsen0/nexpanel-plugins)，通过插件市场独立安装、升级、回滚和卸载；核心生产二进制不内嵌任何插件，插件不随面板核心更新。
 - **能力代理**：每次 Host API 调用都重新校验用户能力、插件已批准能力、参数和路径根目录。
-- **插件能力提供者**：内置服务插件可以导出 capability 给其他插件，支持 manifest `provides`/`requires`、操作白名单、版本约束、生命周期依赖和独立审计；官方提供容器、数据库、系统账户、流式备份四个服务插件。
+- **插件能力提供者**：官方服务插件可以导出 capability 给其他插件，支持 manifest `provides`/`requires`、操作白名单、版本约束、生命周期依赖和独立审计；容器、数据库、系统账户、流式备份四个服务插件由官方市场独立发布。
 - **内嵌 WAL+Snapshot 存储**：原子批次、崩溃重放、校验和、只读损坏保护。
 - **持久任务队列**：有界队列、全局/单插件并发限制、取消、重试、分片日志、SSE。
 - **GitHub 静态市场**：两级索引、Ed25519 规范 JSON 签名、包摘要+签名校验、安全解压、安装/升级/回滚事务和离线缓存。
@@ -45,6 +45,8 @@ curl -fsSL https://gh-proxy.org/https://raw.githubusercontent.com/zhangsen0/nexp
 - 首次安装生成随机 Owner 密码，保存到 `/root/nexpanel-initial-admin.txt`（0600）；
 - 检测到 **systemd** 时注册并启用 `nexpanel.service`，检测到 **OpenRC** 时注册 `nexpanel` 服务到 `default` runlevel，随后立即启动；
 - 不会暴露明文 HTTP 登录接口；只接受 HTTPS。
+
+核心安装后默认没有业务插件；登录后的首页会进入内置的插件市场页面，从官方市场安装 `core.dashboard`、`core.file-manager`、服务提供者等插件。插件版本独立于核心版本，后续在插件市场更新。
 
 安装完成后访问（以实际公网 IP 为准）：
 
@@ -99,7 +101,7 @@ printf 'change-me-now\n' > ./devdata/pw
 ./bin/paneld --doctor
 ```
 
-`--doctor` 会校验临时 WAL 存储、NVM、内置插件、OS 身份、系统能力清单和 loopback
+`--doctor` 会校验临时 WAL 存储、NVM、内嵌插件检查（生产应为 0）、OS 身份、系统能力清单和 loopback
 监听，输出 JSON；不读写生产数据目录。`--self-test` 是更轻量的发布自检。
 
 首次安装也可以通过一次性令牌初始化：
@@ -118,7 +120,7 @@ printf 'one-time-token\n' > ./devdata/bootstrap.token
 cmd/paneld            核心可执行文件
 cmd/nexpanel          SDK 开发 CLI（仅开发期使用）
 internal/             核心、NVM、OS 适配器、市场、更新器、HTTP、UI 嵌入
-builtin-plugins/      内置插件同步快照（由 nexpanel-plugins 生成，随核心嵌入）
+builtin-plugins/      插件测试夹具快照（仅测试使用，不链接进生产 paneld）
 sdk/                  NexScript 编译器、模板、Host API schema、文档
 tools/                nxc、devhost、发布辅助工具
 docs/                 架构、冻结接口、安全说明
@@ -126,7 +128,7 @@ tests/                集成/安全/兼容性测试入口
 updates/              签名后的核心更新元数据示例
 ```
 
-## 内置插件
+## 官方插件（通过插件市场独立安装/更新）
 
 | 插件 | 功能 | 导航 |
 |---|---|---|
@@ -140,15 +142,14 @@ updates/              签名后的核心更新元数据示例
 | `core.user-service` | 系统用户/用户组能力提供者（system.user.*/system.group.*） | 无 UI |
 | `core.backup-service` | 流式备份能力提供者（backup.stream/archive/transfer/copy/hash） | 无 UI |
 
-内置插件与市场插件走同一 Manifest、NVM、Host API 和权限代理；差异仅在内置注册表不允许卸载。
+所有官方插件走与第三方插件相同的 Manifest、NVM、Host API、权限审批和市场更新流程。生产 `paneld` 不再嵌入或自动加载插件；`builtin-plugins/` 只保留给核心单元测试作为夹具，不进入发布二进制。安装后的官方插件和第三方插件一样可以禁用、回滚和卸载。
 
-内置插件源码不再直接在核心仓库修改。所有插件的唯一维护入口是
+所有插件的唯一维护入口是
 [`zhangsen0/nexpanel-plugins`](https://github.com/zhangsen0/nexpanel-plugins)：
 
-- `plugins/core/` — 内置插件源码（`core.*`）；
+- `plugins/core/` — 官方插件源码（`core.*`，由官方市场签名发布）；
 - `plugins/examples/` — 示例插件（`example.*`）；
 - `plugins/<category>/` — 后续官方业务插件；
-- `scripts/sync-builtins.sh` — 生成并同步本仓库的 `builtin-plugins/` 快照；
 - 每个插件独立 SemVer、独立发布标签 `<plugin-id>-v<version>` 和独立回滚点。
 
 详细规则见 [docs/plugin-repositories.md](docs/plugin-repositories.md) 与插件仓库的
@@ -197,7 +198,7 @@ CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build ./cmd/paneld
 ./bin/paneld --self-test
 ```
 
-集成测试覆盖认证/CSRF、RBAC、插件调用、内置文件管理、权限边界、禁用内置插件、审计；市场、归档、签名、存储恢复、NVM 资源限制、OS 适配器与更新器各有单元测试。`go test -race` 需要 C 编译器；本环境未安装 gcc，因此在 CI/带 gcc 的机器上运行。
+集成测试覆盖认证/CSRF、RBAC、插件调用、测试夹具文件管理、权限边界、审计；市场、归档、签名、存储恢复、NVM 资源限制、OS 适配器与更新器各有单元测试。`go test -race` 需要 C 编译器；本环境未安装 gcc，因此在 CI/带 gcc 的机器上运行。
 
 本次交付的自动测试、CentOS Stream 9 实机测试、浏览器测试与内存数据记录在 [docs/test-evidence.md](docs/test-evidence.md)。
 
@@ -209,7 +210,7 @@ CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build ./cmd/paneld
 - Windows 上的核心自更新替换尚未实现（返回 `UPDATE_FAILED`），Linux 原子替换与回滚已实现并通过单元测试。
 - `panel.jobs.enqueue` 支持立即执行和定时任务（5 段 cron、`@hourly/@daily/@weekly/@monthly/@yearly/@annually`、`@every <duration>`）；任务持久化并在重启后恢复。
 - 市场私有仓库 Token 目前只存在于客户端配置结构中，尚未接入加密凭据存储，因此不要依赖私有源；首版仅实现 GitHub 公网源，非 GitHub Provider 尚未实现。
-- 内置插件启用/禁用、安装/回滚、市场刷新/安装已实现；第三方无 UI 插件、后台事件插件可直接安装但不会出现在导航。
+- 所有插件（含 `core.*` 官方插件）均通过市场安装、更新、回滚、禁用/启用和卸载；无 UI 插件、后台事件插件可直接安装但不会出现在导航。
 - CSP 对插件 UI 采用 `sandbox allow-scripts` 与受限静态源；插件无法获得 Cookie/CSRF，所有业务调用经 Shell Bridge 和核心鉴权。
 - 插件 UI 的 CSP 仍为 `connect-src 'none'`；`filesystem.transfer`/`backup.transfer` 签发的流式 URL 需要后续通过 Shell Bridge 或顶层浏览器导航使用，当前后端已提供 `GET|PUT /api/v1/transfers/{token}` 接口。
 

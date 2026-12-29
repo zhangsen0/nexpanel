@@ -33,6 +33,8 @@ import (
 
 // Options carries injectable collaborators used by tests and development.
 type Options struct {
+	// BuiltinProvider is a test/dev fixture hook only. Production paneld leaves
+	// it nil; every plugin is installed and updated independently from market.
 	BuiltinProvider manager.BuiltinProvider
 	OS              osadapter.Adapter
 	SkipJobWorkers  bool

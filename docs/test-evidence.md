@@ -22,7 +22,7 @@ CGO_ENABLED=0 GOOS=linux  GOARCH=arm64 go build ./cmd/paneld   # ok
 CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build ./cmd/paneld  # ok
 
 ./bin/paneld --self-test
-{"builtin_plugins":9,"nvm":true,"ok":true,"storage":true,"version":"0.1.0"}
+{"embedded_plugins":0,"nvm":true,"ok":true,"storage":true,"version":"0.1.0"}
 ```
 
 The NVM suite covers verifier/bounds, fuel, stack/call depth, timeout,

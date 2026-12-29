@@ -47,5 +47,6 @@ environment; a real Windows Server integration test still requires a Windows
 target (see `internal/osadapter/windows/README.md`).
 
 The "provider" Host API capabilities (container/database/user/group/backup
-service APIs) are implemented by builtin service plugins on top of the core
-primitives above. See [service-providers.md](service-providers.md).
+service APIs) are implemented by official service plugins distributed through
+the official plugin market, on top of the core primitives above. They are not
+embedded in the core binary. See [service-providers.md](service-providers.md).

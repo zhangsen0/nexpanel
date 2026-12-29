@@ -152,7 +152,11 @@ type ValidateOptions struct {
 	// ProviderCapabilities is the set of capabilities that plugins are allowed
 	// to export through the provider mechanism. Nil skips the membership check.
 	ProviderCapabilities map[string]bool
-	Builtin              bool
+	// Builtin is retained for embedded test fixtures.
+	Builtin bool
+	// AllowCoreNamespace permits the reserved core. prefix for official plugins
+	// installed from the trusted official market source.
+	AllowCoreNamespace bool
 }
 
 // Issue is a single manifest validation problem with a JSONPath-like location.
@@ -214,8 +218,8 @@ func (m *Manifest) Validate(opts ValidateOptions) Issues {
 		if !strings.HasPrefix(m.ID, "core.") {
 			add("$.id", "builtin plugins must use the core. namespace")
 		}
-	} else if strings.HasPrefix(m.ID, "core.") {
-		add("$.id", "core. namespace is reserved for builtin plugins")
+	} else if strings.HasPrefix(m.ID, "core.") && !opts.AllowCoreNamespace {
+		add("$.id", "core. namespace is reserved for official market plugins")
 	}
 	if strings.TrimSpace(m.Name) == "" {
 		add("$.name", "is required")
