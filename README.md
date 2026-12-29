@@ -40,17 +40,24 @@ curl -fsSL https://gh-proxy.org/https://raw.githubusercontent.com/zhangsen0/nexp
 - 通过默认镜像 `https://gh-proxy.org/` 下载 `paneld` 发布包（代理失败自动回退直连）；
 - 校验 `SHA256SUMS` 并执行 `paneld --doctor`；
 - 安装到 `/usr/local/bin/paneld`，创建 `/etc/nexpanel`、`/var/lib/nexpanel`；
+- 首次安装生成每机独立的 TLS 自签证书，默认监听 `0.0.0.0:7800` HTTPS，可直接通过外网 IP 访问（浏览器会提示证书不受信任，生产建议替换为受信任证书/域名证书）；
 - 首次安装生成随机 Owner 密码，保存到 `/root/nexpanel-initial-admin.txt`（0600）；
 - 检测到 **systemd** 时注册并启用 `nexpanel.service`，检测到 **OpenRC** 时注册 `nexpanel` 服务到 `default` runlevel，随后立即启动；
-- 默认只监听 `127.0.0.1:7800`，不会把明文登录接口暴露到公网。
+- 不会暴露明文 HTTP 登录接口；只接受 HTTPS。
 
-远程访问使用 SSH 隧道：
+安装完成后访问（以实际公网 IP 为准）：
 
-```bash
-ssh -L 7800:127.0.0.1:7800 root@<server>
+```text
+https://<server-public-ip>:7800/
 ```
 
-安装/登录后可修改初始密码。需要直连 GitHub 时使用 `NEXPANEL_MIRROR=direct`：
+云安全组/防火墙需允许 TCP 7800。若只希望本地监听，可显式使用：
+
+```bash
+curl -fsSL https://gh-proxy.org/https://raw.githubusercontent.com/zhangsen0/nexpanel/main/install.sh | sudo env NEXPANEL_LOOPBACK_ONLY=1 sh
+```
+
+然后通过 SSH 隧道访问 `http://127.0.0.1:7800`。安装/登录后请修改初始密码。需要直连 GitHub 时使用 `NEXPANEL_MIRROR=direct`；已有受信任证书可通过 `NEXPANEL_TLS_CERT`、`NEXPANEL_TLS_KEY` 指定。
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/zhangsen0/nexpanel/main/install.sh | sudo sh

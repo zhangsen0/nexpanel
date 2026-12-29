@@ -5,9 +5,18 @@ not by trusting plugins, browser pages, or transport alone.
 
 ## Default deployment
 
-* Default listener is `127.0.0.1:7800`.
-* A non-loopback listener without `tls_cert`/`tls_key` is rejected at startup.
+* The core binary's built-in default listener is `127.0.0.1:7800`.
+* The official one-command installer defaults to an **external HTTPS listener**
+  on `0.0.0.0:7800`: it generates a per-install self-signed certificate with
+  the public IP (when detectable) in the SAN list, and enables HTTPS on
+  systemd/OpenRC. Operators who want local-only access can set
+  `NEXPANEL_LOOPBACK_ONLY=1`.
+* A non-loopback listener without `tls_cert`/`tls_key` is rejected at startup;
+  plaintext remote management is never served.
 * TLS minimum is 1.2; certificate verification is never disabled anywhere.
+  A self-signed install certificate protects transport and is suitable for
+  bootstrap/testing, but production deployments should install a trusted
+  certificate (`NEXPANEL_TLS_CERT`/`NEXPANEL_TLS_KEY` or config files).
 * No default account/password exists. The first Owner is created through the
   CLI or a one-time bootstrap token.
 * Login cookies are `HttpOnly`, `SameSite=Strict`, and `Secure` when TLS is in

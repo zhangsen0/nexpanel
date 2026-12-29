@@ -7,11 +7,17 @@
 # Environment overrides:
 #   NEXPANEL_VERSION=0.1.0
 #   NEXPANEL_MIRROR=https://gh-proxy.org/   (or "direct" / empty for no prefix)
+#   NEXPANEL_LOOPBACK_ONLY=1                 (disable the new external HTTPS default)
+#   NEXPANEL_PUBLIC_IP=203.0.113.10          (add the public IP to the TLS SAN)
+#   NEXPANEL_SAN=panel.example.com,203.0.113.10
+#   NEXPANEL_TLS_CERT=/path/cert.pem NEXPANEL_TLS_KEY=/path/key.pem
 #
 # This script installs the single binary to /usr/local/bin/paneld, creates the
 # private config/data/log directories, verifies SHA-256 + --doctor, creates a
 # random initial Owner when the data store is new, and enables the systemd unit
-# when systemd is available. It never exposes a remote plaintext listener.
+# when systemd is available. By default it exposes HTTPS on 0.0.0.0:7800 with
+# a per-install self-signed certificate; replace with a trusted certificate for
+# production. It never exposes a remote plaintext listener.
 set -eu
 
 VERSION="${NEXPANEL_VERSION:-0.1.0}"
@@ -21,11 +27,29 @@ CONFIG="/etc/nexpanel/paneld.json"
 BINARY="/usr/local/bin/paneld"
 DATA_DIR="/var/lib/nexpanel"
 LOG_DIR="/var/log/nexpanel"
+LOOPBACK_ONLY="${NEXPANEL_LOOPBACK_ONLY:-0}"
+PUBLIC_IP="${NEXPANEL_PUBLIC_IP:-}"
+TLS_CERT="${NEXPANEL_TLS_CERT:-/etc/nexpanel/tls.crt}"
+TLS_KEY="${NEXPANEL_TLS_KEY:-/etc/nexpanel/tls.key}"
+EXTERNAL=1
+if [ "$LOOPBACK_ONLY" = "1" ]; then
+    EXTERNAL=0
+fi
 
 fail() {
     echo "NexPanel installer: $*" >&2
     exit 1
 }
+
+CUSTOM_TLS=0
+if [ -n "${NEXPANEL_TLS_CERT:-}" ] || [ -n "${NEXPANEL_TLS_KEY:-}" ]; then
+    if [ -z "${NEXPANEL_TLS_CERT:-}" ] || [ -z "${NEXPANEL_TLS_KEY:-}" ]; then
+        fail "set both NEXPANEL_TLS_CERT and NEXPANEL_TLS_KEY, or neither"
+    fi
+    TLS_CERT="$NEXPANEL_TLS_CERT"
+    TLS_KEY="$NEXPANEL_TLS_KEY"
+    CUSTOM_TLS=1
+fi
 
 if [ "$(id -u)" != "0" ]; then
     fail "please run as root (for example: ... | sudo sh)"
@@ -112,7 +136,24 @@ fi
 mkdir -p /usr/local/bin /etc/nexpanel "$DATA_DIR" "$LOG_DIR"
 chmod 700 /etc/nexpanel "$DATA_DIR" "$LOG_DIR"
 
-if [ ! -f "$CONFIG" ]; then
+cp "$TMPDIR/$ASSET" "$BINARY.new"
+chmod 0755 "$BINARY.new"
+mv "$BINARY.new" "$BINARY"
+
+write_external_config() {
+    cat > "$CONFIG" <<EOF
+{
+  "listen": "0.0.0.0:7800",
+  "data_dir": "/var/lib/nexpanel",
+  "log_dir": "/var/log/nexpanel",
+  "tls_cert": "$TLS_CERT",
+  "tls_key": "$TLS_KEY"
+}
+EOF
+    chmod 600 "$CONFIG"
+}
+
+write_loopback_config() {
     cat > "$CONFIG" <<'EOF'
 {
   "listen": "127.0.0.1:7800",
@@ -121,11 +162,45 @@ if [ ! -f "$CONFIG" ]; then
 }
 EOF
     chmod 600 "$CONFIG"
+}
+
+if [ "$EXTERNAL" = 1 ]; then
+    if [ -z "$PUBLIC_IP" ]; then
+        PUBLIC_IP=$(curl -fsSL --max-time 4 https://api.ipify.org 2>/dev/null || true)
+    fi
+    if [ "$CUSTOM_TLS" = 1 ]; then
+        [ -f "$TLS_CERT" ] || fail "TLS certificate not found: $TLS_CERT"
+        [ -f "$TLS_KEY" ] || fail "TLS private key not found: $TLS_KEY"
+    else
+        EXTRA_SAN="${NEXPANEL_SAN:-}"
+        if [ -n "$PUBLIC_IP" ]; then
+            if [ -n "$EXTRA_SAN" ]; then
+                EXTRA_SAN="$EXTRA_SAN,$PUBLIC_IP"
+            else
+                EXTRA_SAN="$PUBLIC_IP"
+            fi
+        fi
+        if ! "$BINARY" --init-tls-dir /etc/nexpanel --init-tls-san "$EXTRA_SAN" >/dev/null 2>&1; then
+            fail "could not generate the self-signed TLS certificate"
+        fi
+        TLS_CERT="/etc/nexpanel/tls.crt"
+        TLS_KEY="/etc/nexpanel/tls.key"
+    fi
 fi
 
-cp "$TMPDIR/$ASSET" "$BINARY.new"
-chmod 0755 "$BINARY.new"
-mv "$BINARY.new" "$BINARY"
+if [ ! -f "$CONFIG" ]; then
+    if [ "$EXTERNAL" = 1 ]; then
+        write_external_config
+    else
+        write_loopback_config
+    fi
+elif [ "$EXTERNAL" = 1 ] && grep -q '"listen"[[:space:]]*:[[:space:]]*"127.0.0.1:7800"' "$CONFIG" &&
+        ! grep -q '"tls_cert"' "$CONFIG"; then
+    # Migrate a previous default loopback-only install to the external HTTPS
+    # default. Keep a timestamped backup of the old config.
+    cp "$CONFIG" "$CONFIG.bak.$(date +%s)" 2>/dev/null || true
+    write_external_config
+fi
 
 ADMIN_CREATED=0
 if [ ! -f "$DATA_DIR/state.wal" ]; then
@@ -148,6 +223,16 @@ password: $ADMIN_PASSWORD
 EOF
     chmod 600 /root/nexpanel-initial-admin.txt
     ADMIN_CREATED=1
+fi
+
+if [ "$EXTERNAL" = 1 ]; then
+    if command -v firewall-cmd >/dev/null 2>&1 && firewall-cmd --state >/dev/null 2>&1; then
+        firewall-cmd --permanent --add-port=7800/tcp >/dev/null 2>&1 || true
+        firewall-cmd --reload >/dev/null 2>&1 || true
+    fi
+    if command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -q "Status: active"; then
+        ufw allow 7800/tcp >/dev/null 2>&1 || true
+    fi
 fi
 
 if [ "$HAS_SYSTEMD" = 1 ]; then
@@ -236,7 +321,16 @@ else
     echo "Existing data directory detected; no new admin account was created."
 fi
 echo
-echo "The default listener is loopback-only: http://127.0.0.1:7800"
-echo "For remote access use an SSH tunnel:"
-echo "  ssh -L 7800:127.0.0.1:7800 root@<server>"
-echo "or configure a non-loopback listener together with valid TLS cert/key."
+if [ "$EXTERNAL" = 1 ]; then
+    echo "Web console: https://${PUBLIC_IP:-<server-ip>}:7800/"
+    echo "TLS certificate: $TLS_CERT"
+    if [ "$CUSTOM_TLS" = 0 ]; then
+        echo "A per-install self-signed certificate is used; browsers will show a warning."
+        echo "For production, replace it with a trusted certificate and restart nexpanel."
+    fi
+    echo "Ensure the cloud security group/firewall allows TCP 7800."
+else
+    echo "Loopback-only listener: http://127.0.0.1:7800"
+    echo "For remote access use an SSH tunnel:"
+    echo "  ssh -L 7800:127.0.0.1:7800 root@<server>"
+fi

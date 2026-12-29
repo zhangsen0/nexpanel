@@ -49,6 +49,9 @@ type flags struct {
 	role            string
 	selfTest        bool
 	doctor          bool
+	initTLSDir      string
+	initTLSSan      string
+	initTLSForce    bool
 	version         bool
 }
 
@@ -76,6 +79,9 @@ func run() error {
 	fs.StringVar(&f.role, "role", "owner", "role for --create-user")
 	fs.BoolVar(&f.selfTest, "self-test", false, "run local, no-network self checks and exit")
 	fs.BoolVar(&f.doctor, "doctor", false, "run local diagnostics (identity, capabilities, storage, NVM, loopback) and print JSON")
+	fs.StringVar(&f.initTLSDir, "init-tls-dir", "", "generate a self-signed TLS certificate/key pair in this directory and exit")
+	fs.StringVar(&f.initTLSSan, "init-tls-san", "", "comma-separated extra public IPs or DNS names for --init-tls-dir")
+	fs.BoolVar(&f.initTLSForce, "init-tls-force", false, "overwrite existing TLS material for --init-tls-dir")
 	fs.BoolVar(&f.version, "version", false, "print version and exit")
 	if err := fs.Parse(os.Args[1:]); err != nil {
 		return err
@@ -89,6 +95,9 @@ func run() error {
 	}
 	if f.doctor {
 		return doctor()
+	}
+	if f.initTLSDir != "" {
+		return initTLSDir(f.initTLSDir, f.initTLSSan, f.initTLSForce)
 	}
 	cfgPath := f.configPath
 	if cfgPath == "" {
