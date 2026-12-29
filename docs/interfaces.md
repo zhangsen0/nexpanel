@@ -12,7 +12,9 @@ Implemented by `internal/plugin/manifest`. JSON fields are strict
 
 * `id`: lower-case reverse-domain identifier, 2..128 chars. `core.` is reserved
   for official plugins and is accepted only from the trusted official market
-  source; the core binary embeds no plugins.
+  source; the core binary embeds no plugin implementation. Missing official core
+  plugins are auto-installed at the latest stable version from that source
+  during setup/first start (one-time per plugin ID).
 * `version` and `min_core_version`: SemVer.
 * `platforms`: subset of `linux/amd64`, `linux/arm64`, `windows/amd64`.
 * `entrypoints`: name -> NVM function name. `api` is the optional dispatcher.

@@ -46,6 +46,7 @@ type flags struct {
 	createUser      string
 	passwordFile    string
 	role            string
+	preinstallCore  bool
 	selfTest        bool
 	doctor          bool
 	initTLSDir      string
@@ -76,6 +77,7 @@ func run() error {
 	fs.StringVar(&f.createUser, "create-user", "", "create an administrator account and exit")
 	fs.StringVar(&f.passwordFile, "password-file", "", "file containing the password for --create-user")
 	fs.StringVar(&f.role, "role", "owner", "role for --create-user")
+	fs.BoolVar(&f.preinstallCore, "preinstall-core-plugins", false, "install the latest official core plugins that are missing and exit")
 	fs.BoolVar(&f.selfTest, "self-test", false, "run local, no-network self checks and exit")
 	fs.BoolVar(&f.doctor, "doctor", false, "run local diagnostics (identity, capabilities, storage, NVM, loopback) and print JSON")
 	fs.StringVar(&f.initTLSDir, "init-tls-dir", "", "generate a self-signed TLS certificate/key pair in this directory and exit")
@@ -145,6 +147,9 @@ func run() error {
 	if f.createUser != "" {
 		return createUser(cfg, f)
 	}
+	if f.preinstallCore {
+		return preinstallCore(cfg)
+	}
 	return serve(cfg, f)
 }
 
@@ -185,14 +190,19 @@ func serve(cfg config.Config, f flags) error {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	// Production starts with no embedded plugins. Every plugin, including the
-	// official core.* set, is installed and updated independently from the
-	// plugin market.
+	// Production embeds no plugin code. Missing official core plugins are
+	// installed from the trusted official market at first run; installed
+	// versions are never replaced by a core update.
 	app, err := core.New(ctx, cfg, core.Options{})
 	if err != nil {
 		return err
 	}
 	defer app.Close()
+	ensureCtx, cancelEnsure := context.WithTimeout(ctx, 10*time.Minute)
+	if err := app.EnsurePreinstalledCorePlugins(ensureCtx); err != nil {
+		app.Log.Warn("core plugin preinstall incomplete; will retry on next start", "error", err)
+	}
+	cancelEnsure()
 	if bootstrapToken != "" {
 		app.SetBootstrapToken(bootstrapToken)
 	}
@@ -244,6 +254,25 @@ func serve(cfg config.Config, f flags) error {
 		}
 		return nil
 	}
+}
+
+// preinstallCore runs the automatic official-core-plugin installation without
+// starting the HTTP server. The installer invokes it after deploying the
+// binary and before starting the service, so a fresh installation already has
+// the latest official plugins installed.
+func preinstallCore(cfg config.Config) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	defer cancel()
+	app, err := core.New(ctx, cfg, core.Options{SkipJobWorkers: true})
+	if err != nil {
+		return err
+	}
+	defer app.Close()
+	if err := app.EnsurePreinstalledCorePlugins(ctx); err != nil {
+		return fmt.Errorf("preinstall core plugins: %w", err)
+	}
+	fmt.Println("official core plugins are installed")
+	return nil
 }
 
 func readSecretFile(path string) (string, error) {

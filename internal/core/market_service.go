@@ -613,17 +613,43 @@ func (s *MarketService) Plugins(ctx context.Context) (any, *errs.Error) {
 // approve must include every capability that is not already granted to an
 // installed previous version.
 func (s *MarketService) Install(ctx context.Context, sc capability.Context, pluginID, version string, approve []string) (any, *errs.Error) {
+	return s.install(ctx, sc, pluginID, version, approve, "")
+}
+
+// InstallOfficial is the installer-only path for the built-in bootstrap set.
+// It refuses to select a record from any source other than the trusted
+// official market and is used by first-run core-plugin preinstallation.
+func (s *MarketService) InstallOfficial(ctx context.Context, sc capability.Context, pluginID, version string, approve []string) (any, *errs.Error) {
+	return s.install(ctx, sc, pluginID, version, approve, "official")
+}
+
+func (s *MarketService) install(ctx context.Context, sc capability.Context, pluginID, version string, approve []string, sourceID string) (any, *errs.Error) {
 	if strings.TrimSpace(pluginID) == "" {
 		return nil, errs.Invalid("plugin_id 不能为空")
 	}
-	s.mu.RLock()
-	ids := make([]string, 0, len(s.sources))
-	for id, st := range s.sources {
-		if st.Src.Enabled {
-			ids = append(ids, id)
+	var ids []string
+	if sourceID != "" {
+		s.mu.RLock()
+		st, ok := s.sources[sourceID]
+		enabled := ok && st != nil && st.Src.Enabled
+		s.mu.RUnlock()
+		if !ok {
+			return nil, errs.New(errs.NotFound, "市场源不存在")
 		}
+		if !enabled {
+			return nil, errs.New(errs.InvalidArgument, "市场源已禁用")
+		}
+		ids = []string{sourceID}
+	} else {
+		s.mu.RLock()
+		ids = make([]string, 0, len(s.sources))
+		for id, st := range s.sources {
+			if st.Src.Enabled {
+				ids = append(ids, id)
+			}
+		}
+		s.mu.RUnlock()
 	}
-	s.mu.RUnlock()
 	sort.Strings(ids)
 	type candidate struct {
 		st  *sourceState
@@ -652,7 +678,7 @@ func (s *MarketService) Install(ctx context.Context, sc capability.Context, plug
 	}
 	if len(matches) == 0 {
 		// Lazy-refresh sources once.
-		if _, e := s.Refresh(ctx, ""); e != nil {
+		if _, e := s.Refresh(ctx, sourceID); e != nil {
 			return nil, e
 		}
 		s.mu.RLock()

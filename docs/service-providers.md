@@ -51,8 +51,9 @@ The user must have the *provided* capability and the consumer plugin must be
 approved for it. The provider plugin's own Host API calls use the provider's
 approved capabilities as service authority; the original user is retained for
 audit. Provider plugins are privileged service plugins (official providers are
-signed official-market plugins installed by an administrator). Core validates the consumer, user, provider,
-operation whitelist, recursion depth and provider state on every call.
+signed official-market plugins, auto-preinstalled by the core setup path).
+Core validates the consumer, user, provider, operation whitelist, recursion
+depth and provider state on every call.
 Provider internal calls are audited separately with the provider plugin id.
 
 For filesystem primitives, the provider's host calls keep the **consumer's**
@@ -79,8 +80,10 @@ approval if requested by non-provider plugins):
 ## Official service plugins
 
 The four official service providers are distributed through the trusted official
-plugin market and installed/updated independently of the core binary. They are
-not embedded in production:
+plugin market and installed/updated independently of the core binary. The panel
+automatically preinstalls missing official core plugins (including these four)
+at their latest stable versions during setup/first start. They are not embedded
+in production:
 
 - `core.container-service` provides `container.read`, `container.control`, `container.create` from `container.runtime`.
 - `core.database-service` provides `database.read`, `database.manage` from `database.client`.
@@ -88,8 +91,9 @@ not embedded in production:
 - `core.backup-service` provides `backup.stream`, `backup.archive`, `backup.transfer`, `backup.copy`, `backup.hash` from the `filesystem.*` primitives.
 
 All four are official-market plugins with no navigation UI; they are not
-embedded in the core and must be installed by an administrator. Once installed
-they can be disabled only when no active consumer requires their capabilities.
+embedded in the core and are automatically preinstalled by the setup/first-run
+path. Once installed they can be disabled only when no active consumer requires
+their capabilities.
 
 ## Large-file transfer HTTP endpoints
 
@@ -193,6 +197,8 @@ Operations: `engines`, `databases`, `tables`, `users`, `execute`.
 All four provider plugins have no UI navigation and are installed from the
 official market. Their `capabilities` declare only the core primitive(s) they
 consume, and their `provides` declare the table above with version `1.0.0` and
-the corresponding entrypoint. Installing them requires administrator approval
-of their low-level capabilities; the provider framework then routes consumer
-calls to them.
+the corresponding entrypoint. The official core-plugin preinstall auto-approves
+only the capabilities declared in the signed manifests of these trusted
+official packages; later third-party providers still require explicit
+administrator approval. The provider framework then routes consumer calls to
+them.

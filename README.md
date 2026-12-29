@@ -14,6 +14,7 @@
 - **受限 NVM 沙箱**：自研栈式字节码、静态验证、fuel/栈/内存/超时/输出限制，无 FFI、socket、进程或文件系统指令。
 - **插件即功能**：插件由 SDK 编译为 `module.nvm`，清单声明权限与一级/二级导航；安装启用后菜单自动出现。
 - **插件全部独立发布**：所有插件（包括 `core.*` 官方插件和示例插件）源码统一在 [`nexpanel-plugins`](https://github.com/zhangsen0/nexpanel-plugins)，通过插件市场独立安装、升级、回滚和卸载；核心生产二进制不内嵌任何插件，插件不随面板核心更新。
+- **核心插件自动预装**：面板安装/首次启动时自动从官方市场安装缺失的 `core.*` 官方核心插件的最新稳定版；已安装插件不会被核心更新覆盖，之后通过插件市场独立升级。
 - **能力代理**：每次 Host API 调用都重新校验用户能力、插件已批准能力、参数和路径根目录。
 - **插件能力提供者**：官方服务插件可以导出 capability 给其他插件，支持 manifest `provides`/`requires`、操作白名单、版本约束、生命周期依赖和独立审计；容器、数据库、系统账户、流式备份四个服务插件由官方市场独立发布。
 - **内嵌 WAL+Snapshot 存储**：原子批次、崩溃重放、校验和、只读损坏保护。
@@ -43,10 +44,11 @@ curl -fsSL https://gh-proxy.org/https://raw.githubusercontent.com/zhangsen0/nexp
 - 安装到 `/usr/local/bin/paneld`，创建 `/etc/nexpanel`、`/var/lib/nexpanel`；
 - 首次安装生成每机独立的 TLS 自签证书，默认监听 `0.0.0.0:7800` HTTPS，可直接通过外网 IP 访问（浏览器会提示证书不受信任，生产建议替换为受信任证书/域名证书）；
 - 首次安装生成随机 Owner 密码，保存到 `/root/nexpanel-initial-admin.txt`（0600）；
+- 自动从官方插件市场预装最新稳定版核心插件（`core.dashboard`、文件管理、进程/任务/插件中心、容器/数据库/用户/备份服务提供者）；`NEXPANEL_PREINSTALL=0` 可跳过；
 - 检测到 **systemd** 时注册并启用 `nexpanel.service`，检测到 **OpenRC** 时注册 `nexpanel` 服务到 `default` runlevel，随后立即启动；
 - 不会暴露明文 HTTP 登录接口；只接受 HTTPS。
 
-核心安装后默认没有业务插件；登录后的首页会进入内置的插件市场页面，从官方市场安装 `core.dashboard`、`core.file-manager`、服务提供者等插件。插件版本独立于核心版本，后续在插件市场更新。
+核心插件在安装时自动从官方市场预装为最新稳定版，之后可在插件市场独立更新。若安装时市场暂时不可达，面板服务会在后续启动时重试；每个核心插件只自动预装一次，管理员之后移除的插件不会被后续启动重新安装。
 
 安装完成后访问（以实际公网 IP 为准）：
 
@@ -142,7 +144,7 @@ updates/              签名后的核心更新元数据示例
 | `core.user-service` | 系统用户/用户组能力提供者（system.user.*/system.group.*） | 无 UI |
 | `core.backup-service` | 流式备份能力提供者（backup.stream/archive/transfer/copy/hash） | 无 UI |
 
-所有官方插件走与第三方插件相同的 Manifest、NVM、Host API、权限审批和市场更新流程。生产 `paneld` 不再嵌入或自动加载插件；`builtin-plugins/` 只保留给核心单元测试作为夹具，不进入发布二进制。安装后的官方插件和第三方插件一样可以禁用、回滚和卸载。
+所有官方插件走与第三方插件相同的 Manifest、NVM、Host API、市场签名和更新流程。生产 `paneld` 不内嵌插件实现；`builtin-plugins/` 只保留给核心单元测试作为夹具，不进入发布二进制。安装时由安装器/首次启动调用官方市场安装缺失的核心插件，并自动批准其签名清单声明的能力；每个核心插件只自动预装一次。安装后的官方插件和第三方插件一样可以禁用、升级、回滚和卸载，核心更新不会覆盖已安装的插件版本。
 
 所有插件的唯一维护入口是
 [`zhangsen0/nexpanel-plugins`](https://github.com/zhangsen0/nexpanel-plugins)：

@@ -204,9 +204,11 @@ plugins from `plugins/core/` in the
 [`nexpanel-plugins`](https://github.com/zhangsen0/nexpanel-plugins) monorepo.
 They use the same NexScript compiler and Host API as third-party plugins and
 are used by core/SDK tests only. Production `paneld` embeds and loads no
-plugins: all official `core.*` plugins are signed market packages installed and
-updated independently through the official plugin market. Do not treat the
-fixture directory as a runtime plugin source snapshot.
+plugin implementations: all official `core.*` plugins are signed market packages.
+Missing core plugins are automatically preinstalled at their latest stable
+version from the official market during setup/first start and are updated
+independently thereafter. Do not treat the fixture directory as a runtime
+plugin source snapshot.
 
 ## Tests
 

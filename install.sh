@@ -11,6 +11,7 @@
 #   NEXPANEL_PUBLIC_IP=203.0.113.10          (add the public IP to the TLS SAN)
 #   NEXPANEL_SAN=panel.example.com,203.0.113.10
 #   NEXPANEL_TLS_CERT=/path/cert.pem NEXPANEL_TLS_KEY=/path/key.pem
+#   NEXPANEL_PREINSTALL=0                    (skip automatic latest core-plugin preinstall)
 #
 # This script installs the single binary to /usr/local/bin/paneld, creates the
 # private config/data/log directories, verifies SHA-256 + --doctor, creates a
@@ -153,7 +154,29 @@ chmod 0755 "$BINARY.new"
 mv "$BINARY.new" "$BINARY"
 
 write_external_config() {
-    cat > "$CONFIG" <<EOF
+    if [ -n "$MIRROR" ]; then
+        cat > "$CONFIG" <<EOF
+{
+  "listen": "0.0.0.0:7800",
+  "data_dir": "/var/lib/nexpanel",
+  "log_dir": "/var/log/nexpanel",
+  "tls_cert": "$TLS_CERT",
+  "tls_key": "$TLS_KEY",
+  "download": {
+    "proxies": [
+      {
+        "id": "install-mirror",
+        "prefix": "$MIRROR",
+        "enabled": true,
+        "priority": 100
+      }
+    ],
+    "allow_direct_fallback": true
+  }
+}
+EOF
+    else
+        cat > "$CONFIG" <<EOF
 {
   "listen": "0.0.0.0:7800",
   "data_dir": "/var/lib/nexpanel",
@@ -162,17 +185,39 @@ write_external_config() {
   "tls_key": "$TLS_KEY"
 }
 EOF
+    fi
     chmod 600 "$CONFIG"
 }
 
 write_loopback_config() {
-    cat > "$CONFIG" <<'EOF'
+    if [ -n "$MIRROR" ]; then
+        cat > "$CONFIG" <<EOF
+{
+  "listen": "127.0.0.1:7800",
+  "data_dir": "/var/lib/nexpanel",
+  "log_dir": "/var/log/nexpanel",
+  "download": {
+    "proxies": [
+      {
+        "id": "install-mirror",
+        "prefix": "$MIRROR",
+        "enabled": true,
+        "priority": 100
+      }
+    ],
+    "allow_direct_fallback": true
+  }
+}
+EOF
+    else
+        cat > "$CONFIG" <<'EOF'
 {
   "listen": "127.0.0.1:7800",
   "data_dir": "/var/lib/nexpanel",
   "log_dir": "/var/log/nexpanel"
 }
 EOF
+    fi
     chmod 600 "$CONFIG"
 }
 
@@ -244,6 +289,16 @@ if [ "$EXTERNAL" = 1 ]; then
     fi
     if command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -q "Status: active"; then
         ufw allow 7800/tcp >/dev/null 2>&1 || true
+    fi
+fi
+
+if [ "${NEXPANEL_PREINSTALL:-1}" != "0" ]; then
+    echo "Installing latest official core plugins from the plugin market..."
+    if ! "$BINARY" --config "$CONFIG" --preinstall-core-plugins > "$TMPDIR/preinstall.log" 2>&1; then
+        echo "warning: automatic core-plugin preinstall did not complete; the service will retry on startup" >&2
+        cat "$TMPDIR/preinstall.log" >&2 || true
+    else
+        cat "$TMPDIR/preinstall.log"
     fi
 fi
 

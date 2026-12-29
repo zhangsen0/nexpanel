@@ -40,11 +40,16 @@ capability set.
 Plugin manifests declare capabilities, not grants. Market installation
 requires approval of each capability that is not already granted to an
 installed version. Approval is audited. There are no embedded production
-plugins: even official `core.*` plugins are signed market packages installed
-by an administrator. The `core.` namespace is accepted only from the trusted
-official market source; a third-party market cannot supply `core.*` IDs. The
-signed core binary provides the plugin runtime, capability broker and system
-primitives, not plugin business logic.
+plugin implementations: even official `core.*` plugins are signed market
+packages. During setup/first start the core automatically installs missing
+official core plugins at their latest stable version from the trusted official
+market and auto-approves only the capabilities declared in the verified signed
+manifests; this bootstrap is one-time per plugin ID and audited with the
+synthetic user `system:preinstall`. The `core.` namespace is accepted only from
+the trusted official market source; a third-party market cannot supply
+`core.*` IDs. The signed core binary provides the plugin runtime, capability
+broker and system primitives, not plugin business logic. Administrator-initiated
+third-party installation still requires explicit capability approval.
 
 ## Plugin capability providers
 

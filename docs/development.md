@@ -23,11 +23,13 @@ HTTP CONNECT proxy) if the host needs one.
 
 Plugin sources live in the separate
 [`nexpanel-plugins`](https://github.com/zhangsen0/nexpanel-plugins) monorepo.
-The production `paneld` binary embeds and loads no plugins. All plugins,
-including official `core.*` plugins, are installed and updated independently
-from the plugin market. The core `builtin-plugins/` directory is only a test
-fixture snapshot and is not linked into production; do not use it as the
-plugin source of truth.
+The production `paneld` binary embeds and loads no plugin implementation. On
+installation and first startup it automatically installs missing official
+`core.*` plugins at their latest stable version from the trusted official
+market; each plugin is auto-preinstalled at most once. Installed versions are
+never replaced by a core update and are updated independently from the market.
+The core `builtin-plugins/` directory is only a test fixture snapshot and is
+not linked into production; do not use it as the plugin source of truth.
 
 ## Tests
 
