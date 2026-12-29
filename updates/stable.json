@@ -9,27 +9,27 @@
       "os": "linux",
       "arch": "amd64",
       "url": "https://github.com/zhangsen0/nexpanel/releases/download/v0.1.0/paneld-linux-amd64",
-      "size_bytes": 9408660,
-      "sha256": "b9ed053107c89dbe0046d96ec37ad85df8f35ae15cba1d53367661470109c3d4",
-      "signature": "bpWu9Owi1vqqUdzayRnJUadJG243IA9tI9Js+gS1m7ak+hKNJmAKf9QQj4i17mOxxzcYoJiAG7LS/K8njvqlAg==",
+      "size_bytes": 9519252,
+      "sha256": "82d3c560fc9207b3758b8d6a3f8deca062aa724ae09f8aac53600647f206d6d5",
+      "signature": "bYZ6hA8g95OTWo33wS3a9SGDmaGXXcgrSbJdBFySl1YDqVB/YrsDnH4KcERJTe0Hu5rYGIj9bEikOZBv3wrZAQ==",
       "key_id": "nexpanel-2026"
     },
     {
       "os": "linux",
       "arch": "arm64",
       "url": "https://github.com/zhangsen0/nexpanel/releases/download/v0.1.0/paneld-linux-arm64",
-      "size_bytes": 8913044,
-      "sha256": "a65a30544779f557c15a464a920e6fc9323f5aa18adc42b2e63cb871cc2dd9c4",
-      "signature": "LbCrDMiX1soaRop8eFYnjLqcRZqSA7qv/Z/o+aMPNqgqT3uP9NO8GfLBoYM2qOPwOP2NFwGDi1Z7fC7xUWECDg==",
+      "size_bytes": 8978580,
+      "sha256": "c3fa98de8cb686ed746c402f09ba78c7e260c111f54d3177448628a73364545e",
+      "signature": "Obe1+zj7gdibTMeVq5VOEjSr+5UqQPnqM8/LfibIzu33y4ufmUP0L4NyQDnIPUYkfzJItQBBPh1O4AJIbMncAw==",
       "key_id": "nexpanel-2026"
     },
     {
       "os": "windows",
       "arch": "amd64",
       "url": "https://github.com/zhangsen0/nexpanel/releases/download/v0.1.0/paneld-windows-amd64.exe",
-      "size_bytes": 9549312,
-      "sha256": "beb06298cae33c84bf10d7dbfe0c2cf4ed428b6b50043c70c170f225087f52c2",
-      "signature": "lQKkF7QfCm97/D4fuv4TKxyosGUsbxVJv+/qgnJk/istYR8jitr/YC8drHUUutoaOVtdB+MHw9nY1TQrzOsgAQ==",
+      "size_bytes": 9661440,
+      "sha256": "a00bb4cae522e447892169ab50f86c97686361abc5ede992474b77c8ab4cf77c",
+      "signature": "cpQ7u67yi9hgTF3piVNC3PtoJYeIddIiJ4vDV4DQQIJaLquaBu8G9HZ/vfG7cH3a9aUB0tsGjxPisWi6iw6xDA==",
       "key_id": "nexpanel-2026"
     }
   ]
