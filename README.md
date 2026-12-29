@@ -13,6 +13,7 @@
 - **单二进制、零第三方 Go 依赖**：`CGO_ENABLED=0`，Go 标准库即可构建。
 - **受限 NVM 沙箱**：自研栈式字节码、静态验证、fuel/栈/内存/超时/输出限制，无 FFI、socket、进程或文件系统指令。
 - **插件即功能**：插件由 SDK 编译为 `module.nvm`，清单声明权限与一级/二级导航；安装启用后菜单自动出现。
+- **插件单仓库维护**：内置、示例和官方插件源码统一在 [`nexpanel-plugins`](https://github.com/zhangsen0/nexpanel-plugins)，核心仓库只保留同步生成的嵌入快照。
 - **能力代理**：每次 Host API 调用都重新校验用户能力、插件已批准能力、参数和路径根目录。
 - **内嵌 WAL+Snapshot 存储**：原子批次、崩溃重放、校验和、只读损坏保护。
 - **持久任务队列**：有界队列、全局/单插件并发限制、取消、重试、分片日志、SSE。
@@ -69,10 +70,9 @@ printf 'one-time-token\n' > ./devdata/bootstrap.token
 cmd/paneld            核心可执行文件
 cmd/nexpanel          SDK 开发 CLI（仅开发期使用）
 internal/             核心、NVM、OS 适配器、市场、更新器、HTTP、UI 嵌入
-builtin-plugins/      随核心嵌入的 5 个插件（清单 + NexScript + module.nvm + UI）
+builtin-plugins/      内置插件同步快照（由 nexpanel-plugins 生成，随核心嵌入）
 sdk/                  NexScript 编译器、模板、Host API schema、文档
 tools/                nxc、devhost、发布辅助工具
-examples/             示例插件项目
 docs/                 架构、冻结接口、安全说明
 tests/                集成/安全/兼容性测试入口
 updates/              签名后的核心更新元数据示例
@@ -89,6 +89,18 @@ updates/              签名后的核心更新元数据示例
 | `core.plugin-center` | 市场、已安装、更新、回滚、市场源 | 系统管理 |
 
 内置插件与市场插件走同一 Manifest、NVM、Host API 和权限代理；差异仅在内置注册表不允许卸载。
+
+内置插件源码不再直接在核心仓库修改。所有插件的唯一维护入口是
+[`zhangsen0/nexpanel-plugins`](https://github.com/zhangsen0/nexpanel-plugins)：
+
+- `plugins/core/` — 内置插件源码（`core.*`）；
+- `plugins/examples/` — 示例插件（`example.*`）；
+- `plugins/<category>/` — 后续官方业务插件；
+- `scripts/sync-builtins.sh` — 生成并同步本仓库的 `builtin-plugins/` 快照；
+- 每个插件独立 SemVer、独立发布标签 `<plugin-id>-v<version>` 和独立回滚点。
+
+详细规则见 [docs/plugin-repositories.md](docs/plugin-repositories.md) 与插件仓库的
+[仓库规划](https://github.com/zhangsen0/nexpanel-plugins/blob/main/docs/PLUGIN_REPO_PLAN.md)。
 
 ## SDK
 
@@ -108,13 +120,14 @@ NexScript 是开发期语言，仅支持面板插件所需的最小子集（函�
 
 ## 市场与发布
 
-默认官方市场为 `zhangsen0/nexpanel-market`（`NexPanel` GitHub 组织名被其他账号占用，布局与架构中的 `NexPanel/nexpanel-market` 一致）。示例插件仓库为 `zhangsen0/nexpanel-plugin-hello`，包托管在静态市场仓库 `artifacts/` 下。
+默认官方市场为 `zhangsen0/nexpanel-market`（`NexPanel` GitHub 组织名被其他账号占用，布局与架构中的 `NexPanel/nexpanel-market` 一致）。所有插件源码和发布包位于
+[`zhangsen0/nexpanel-plugins`](https://github.com/zhangsen0/nexpanel-plugins)；市场仓库只保存索引、插件记录和签名，不保存业务源码。
 
 市场仓库包含：
 
 - `index.json` 与 `signatures/index.json.sig`
 - `plugins/<id>.json` 与 `signatures/plugins/<id>/<version>.json.sig`
-- 插件 `.zip`（或 `.nxp`）包与包签名，签名载荷为规范 JSON `{"id","sha256","version"}`
+- 插件发布包由插件仓库的 GitHub Release 提供，市场记录引用其 HTTPS URL；包签名载荷为规范 JSON `{"id","sha256","version"}`
 - JSON Schema 与 `scripts/validate_market.py`（GitHub Actions 执行 schema、签名、摘要、包内容校验）
 
 核心内置公钥 `nexpanel-2026`。私钥不进入仓库；本交付使用的临时发布私钥仅保存在构建环境，不随代码分发。正式上线前应替换为受保护的离线/CI 密钥并轮换。

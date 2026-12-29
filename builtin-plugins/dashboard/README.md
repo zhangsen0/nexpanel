@@ -13,5 +13,8 @@
 ## 重新编译
 
 ```bash
-go run ./tools/nxc -o builtin-plugins/dashboard/module.nvm builtin-plugins/dashboard/source/main.nxs
+# 在插件单仓库根目录执行
+./scripts/build-one.sh plugins/core/dashboard
 ```
+
+构建产物 `module.nvm` 仅供核心离线快照同步；不要提交到本仓库。

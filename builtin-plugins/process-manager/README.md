@@ -14,5 +14,6 @@
 `module.nvm` 由 `source/main.nxs` 编译生成，请勿手改：
 
 ```bash
-go run ./tools/nxc -o builtin-plugins/process-manager/module.nvm builtin-plugins/process-manager/source/main.nxs
+# 在插件单仓库根目录执行
+./scripts/build-one.sh plugins/core/process-manager
 ```

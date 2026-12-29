@@ -99,6 +99,25 @@ caused a signature mismatch and was correctly rejected until the pinned commit
 was used. This confirms that a mismatched record/signature pair is not
 accepted.
 
+## Plugin monorepo migration
+
+All plugin sources now live in
+[`zhangsen0/nexpanel-plugins`](https://github.com/zhangsen0/nexpanel-plugins):
+
+- 8 plugins (5 `core.*`, 3 `example.*`) compiled, validated and tested by the
+  plugin repository CI using the pinned 0.1.0 CLI;
+- `example.hello` was released as tag `example.hello-v1.0.0` by the
+  tag-triggered release workflow; the workflow built, signed and uploaded
+  `.nxp`, `.sig` and a market-record draft;
+- the market record was migrated from the old standalone
+  `nexpanel-plugin-hello` repository to the monorepo release URL, re-signed,
+  and the market CI passed;
+- installing the migrated market record was verified through the core proxy
+  prefix chain; the old standalone plugin repository is archived;
+- `scripts/sync-builtins.sh` was run against the core checkout; only the
+  generated builtin snapshot README changes differed, and core tests pass after
+  synchronization.
+
 ## Memory
 
 Build: Linux arm64, `CGO_ENABLED=0`, default `GOMAXPROCS=1`,

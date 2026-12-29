@@ -16,6 +16,12 @@ CGO_ENABLED=0 go build -o bin/nexpanel ./cmd/nexpanel
 under `download.proxies` (prefix chain) or `download.http_proxy` (standard
 HTTP CONNECT proxy) if the host needs one.
 
+Plugin sources live in the separate
+[`nexpanel-plugins`](https://github.com/zhangsen0/nexpanel-plugins) monorepo.
+Do not add or edit plugin projects in this core checkout except the generated
+`builtin-plugins/` snapshot; use `nexpanel-plugins/scripts/sync-builtins.sh`
+to refresh the snapshot.
+
 ## Tests
 
 ```bash

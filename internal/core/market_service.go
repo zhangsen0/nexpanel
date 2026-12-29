@@ -85,6 +85,8 @@ type MarketVersionView struct {
 	Platforms      []string `json:"platforms"`
 	SizeBytes      int64    `json:"size_bytes"`
 	SHA256         string   `json:"sha256"`
+	ArchiveURL     string   `json:"archive_url"`
+	SignatureURL   string   `json:"signature_url"`
 	KeyID          string   `json:"key_id"`
 	Compatible     bool     `json:"compatible"`
 	Installed      bool     `json:"installed"`
@@ -589,7 +591,8 @@ func (s *MarketService) Plugins(ctx context.Context) (any, *errs.Error) {
 				view.Versions = append(view.Versions, MarketVersionView{
 					Version: v.Version, Channel: v.Channel, MinCoreVersion: v.MinCoreVersion,
 					Platforms: append([]string(nil), v.Platforms...), SizeBytes: v.SizeBytes,
-					SHA256: v.SHA256, KeyID: v.KeyID,
+					SHA256: v.SHA256, ArchiveURL: v.ArchiveURL, SignatureURL: v.SignatureURL,
+					KeyID:      v.KeyID,
 					Compatible: github.VersionCompatible(v, s.coreVersion, s.platform),
 					Installed:  v.Version == installed,
 				})

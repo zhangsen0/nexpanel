@@ -166,9 +166,11 @@ regenerate it; `sdk` tests fail when the committed document is stale.
 ## Builtin plugin artifacts
 
 The five builtin plugins under `builtin-plugins/` use the same NexScript
-compiler and Host API as third-party plugins. Their `module.nvm` files are
-generated from `source/main.nxs`; the compiler is the only writer. See
-`builtin-plugins/*/README.md` for the per-plugin compile command.
+compiler and Host API as third-party plugins. They are a synchronized runtime
+snapshot of `plugins/core/` in the
+[`nexpanel-plugins`](https://github.com/zhangsen0/nexpanel-plugins) monorepo;
+edit plugin sources there and run `scripts/sync-builtins.sh` to update this
+repository. The compiler is the only writer of `module.nvm`.
 
 ## Tests
 
