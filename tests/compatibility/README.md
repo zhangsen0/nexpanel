@@ -9,10 +9,10 @@ Results are in `results/`:
 
 | Target | Runtime | Doctor | Capabilities (supported / unsupported) | Live checks |
 |---|---|---|---:|---|
-| CentOS Stream 9 (host) | native Linux x86_64 | pass | 28 / 12 | full API suite (see `docs/test-evidence.md`) |
-| Ubuntu 24.04 base | Linux x86_64, chroot | pass | 22 / 18 | bootstrap/login/plugins/files/metrics |
-| Alpine 3.25.1 minirootfs | Linux x86_64, musl + BusyBox, chroot | pass | 17 / 23 | bootstrap/login/plugins/files/metrics |
-| Windows amd64 (PE32+) | Wine 9.0, Ubuntu 24.04 chroot | pass | 9 / 31 | bootstrap/login/session/plugins/files/tasks/users/audit |
+| CentOS Stream 9 (host) | native Linux x86_64 | pass | 35 / 9 | full API suite + real scheduler/ACL probe |
+| Ubuntu 24.04 base | Linux x86_64, chroot | pass | 25 / 19 | bootstrap/login/plugins/files/metrics |
+| Alpine 3.25.1 minirootfs | Linux x86_64, musl + BusyBox, chroot | pass | 21 / 23 | bootstrap/login/plugins/files/metrics |
+| Windows amd64 (PE32+) | Wine 9.0, Ubuntu 24.04 chroot | pass | 27 / 17 | metrics/process/disks/services/ACL probe + live HTTP/plugin checks |
 
 Notes:
 
@@ -24,9 +24,12 @@ Notes:
   reported as `UNSUPPORTED`, while core startup, storage, NVM, plugins, local
   HTTP, file manager and metrics work.
 * Wine is not a native Windows Server test. It verifies the Windows PE core can
-  launch, serve HTTP, authenticate, use storage/NVM/embedded plugins and the
-  Windows filesystem adapter subset. Native Windows process/service/SCM and
-  firewall support are not implemented in the current adapter and correctly
-  return `UNSUPPORTED` from the real Windows build as well.
+  launch, serve HTTP, authenticate, use storage/NVM/embedded plugins, and run
+  the Win32-backed metrics, disk, process, service, permission and ACL paths
+  (see `results/windows-amd64-wine-probe.log`). `netsh`/`schtasks`/`winget`/
+  `choco` mutation paths still need a real Windows Server integration run; the
+  Linux-host build, Windows cross-build and parser/validation tests pass.
+  The Windows PE binary is `PE32+ x86-64` and cross-builds from the same
+  standard-library source.
 * A Rocky Linux 9 container rootfs download was attempted but was too slow on
   this VM; the RHEL-family path is covered by the CentOS Stream 9 host run.

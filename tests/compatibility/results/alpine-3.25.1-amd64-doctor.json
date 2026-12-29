@@ -1,6 +1,14 @@
 {
   "capabilities": {
     "detail": {
+      "filesystem.acl.read": {
+        "supported": false,
+        "reason": "getfacl binary not found"
+      },
+      "filesystem.acl.write": {
+        "supported": false,
+        "reason": "setfacl binary not found"
+      },
       "filesystem.delete": {
         "supported": true
       },
@@ -8,6 +16,12 @@
         "supported": true
       },
       "filesystem.mkdir": {
+        "supported": true
+      },
+      "filesystem.permissions.read": {
+        "supported": true
+      },
+      "filesystem.permissions.write": {
         "supported": true
       },
       "filesystem.read": {
@@ -24,7 +38,7 @@
       },
       "firewall.apply": {
         "supported": false,
-        "reason": "firewall changes are disabled in the adapter; they require a transaction with rollback"
+        "reason": "no supported firewall tool found (nft, iptables)"
       },
       "firewall.firewalld": {
         "supported": false,
@@ -48,7 +62,7 @@
       },
       "network.apply": {
         "supported": false,
-        "reason": "network changes are disabled in the adapter; they require a transaction with probe and rollback"
+        "reason": "ip does not support JSON output (-j)"
       },
       "network.interfaces": {
         "supported": true
@@ -98,12 +112,11 @@
         "supported": true
       },
       "scheduler.apply": {
-        "supported": false,
-        "reason": "scheduler changes are disabled in the adapter; edit cron files explicitly"
+        "supported": true
       },
       "scheduler.cron": {
-        "supported": false,
-        "reason": "no cron configuration found"
+        "supported": true,
+        "reason": "no cron configuration or cron tool found"
       },
       "scheduler.list": {
         "supported": false,
@@ -147,7 +160,7 @@
         "supported": true
       }
     },
-    "supported": 17,
+    "supported": 21,
     "unsupported": 23
   },
   "checks": {
@@ -171,7 +184,7 @@
     "kernel": "5.14.0-763.el9.x86_64",
     "is_admin": true
   },
-  "loopback_address": "127.0.0.1:42409",
+  "loopback_address": "127.0.0.1:44555",
   "ok": true,
   "problems": null,
   "product": "NexPanel",

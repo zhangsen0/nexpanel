@@ -1,5 +1,5 @@
 === doctor ubuntu
-PASS [ubuntu] doctor ok=true distro=ubuntu ubuntu 24.04 supported=22 unsupported=18
+PASS [ubuntu] doctor ok=true distro=ubuntu ubuntu 24.04 supported=25 unsupported=19
 PASS [ubuntu] bootstrap
 PASS [ubuntu] login
 PASS [ubuntu] identity distro

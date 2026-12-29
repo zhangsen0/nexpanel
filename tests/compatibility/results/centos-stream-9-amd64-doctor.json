@@ -1,6 +1,12 @@
 {
   "capabilities": {
     "detail": {
+      "filesystem.acl.read": {
+        "supported": true
+      },
+      "filesystem.acl.write": {
+        "supported": true
+      },
       "filesystem.delete": {
         "supported": true
       },
@@ -8,6 +14,12 @@
         "supported": true
       },
       "filesystem.mkdir": {
+        "supported": true
+      },
+      "filesystem.permissions.read": {
+        "supported": true
+      },
+      "filesystem.permissions.write": {
         "supported": true
       },
       "filesystem.read": {
@@ -23,8 +35,7 @@
         "supported": true
       },
       "firewall.apply": {
-        "supported": false,
-        "reason": "firewall changes are disabled in the adapter; they require a transaction with rollback"
+        "supported": true
       },
       "firewall.firewalld": {
         "supported": true
@@ -43,8 +54,7 @@
         "reason": "ufw binary not found"
       },
       "network.apply": {
-        "supported": false,
-        "reason": "network changes are disabled in the adapter; they require a transaction with probe and rollback"
+        "supported": true
       },
       "network.interfaces": {
         "supported": true
@@ -93,12 +103,11 @@
         "supported": true
       },
       "scheduler.apply": {
-        "supported": false,
-        "reason": "scheduler changes are disabled in the adapter; edit cron files explicitly"
+        "supported": true
       },
       "scheduler.cron": {
         "supported": true,
-        "reason": "no cron configuration found"
+        "reason": "no cron configuration or cron tool found"
       },
       "scheduler.list": {
         "supported": true,
@@ -138,8 +147,8 @@
         "supported": true
       }
     },
-    "supported": 28,
-    "unsupported": 12
+    "supported": 35,
+    "unsupported": 9
   },
   "checks": {
     "builtin_plugins": {
@@ -162,7 +171,7 @@
     "kernel": "5.14.0-763.el9.x86_64",
     "is_admin": true
   },
-  "loopback_address": "127.0.0.1:43593",
+  "loopback_address": "127.0.0.1:40941",
   "ok": true,
   "problems": null,
   "product": "NexPanel",

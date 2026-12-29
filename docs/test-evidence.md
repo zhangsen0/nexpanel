@@ -165,24 +165,29 @@ are committed under
 
 | Distribution / build | Doctor | Capabilities (supported / unsupported) | Live HTTP/plugin checks |
 |---|---|---:|---|
-| CentOS Stream 9 host | pass | 28 / 12 | full integration suite |
-| Ubuntu 24.04 base chroot | pass | 22 / 18 | pass |
-| Alpine 3.25.1 minirootfs (musl/BusyBox, no systemd) | pass | 17 / 23 | pass |
-| Windows amd64 PE32+ under Wine 9.0 | pass | 9 / 31 | pass (17 checks) |
+| CentOS Stream 9 host | pass | 35 / 9 | full integration suite |
+| Ubuntu 24.04 base chroot | pass | 25 / 19 | pass |
+| Alpine 3.25.1 minirootfs (musl/BusyBox, no systemd) | pass | 21 / 23 | pass |
+| Windows amd64 PE32+ under Wine 9.0 | pass | 27 / 17 | pass (live API + Win32 probe) |
 
 Alpine (the minimal Linux target) successfully started storage, NVM, all
 embedded plugins, HTTP auth and file/metrics APIs without glibc or systemd.
 Ubuntu 24.04 detected apt/SysV-style services; CentOS detected dnf/systemd.
-Unsupported firewall/network/scheduler apply capabilities were reported as
-`UNSUPPORTED` with reasons rather than faked.
+Capabilities requiring unavailable tools or approved optional gates were
+reported as `UNSUPPORTED` with reasons rather than faked.
 
-Windows compatibility is runtime-verified under Wine for the Go binary:
-bootstrap, login, session, identity, capabilities, file list/read/write/delete,
-task/user/audit APIs and honest `UNSUPPORTED` responses for metrics/process
-manager. Native Windows Server behavior (SCM, ACLs, firewall, native service
-installation) remains future work because the Windows adapter is a skeleton
-and the test VM has no KVM to boot a Windows VM. The Windows PE binary is
+Windows compatibility is runtime-verified under Wine 9.0 for the final Windows
+build: doctor reports 27 supported capabilities and 17 unsupported (the
+unsupported package-mutation entries have no winget/choco under Wine), and the
+live HTTP checks cover bootstrap, login, session, identity, capabilities,
+metrics, dashboard, process list, file list/write/read/delete, navigation and
+tasks. A Win32 probe additionally verified identity, metrics, disks, process
+listing, service enumeration, file mode projection, ACL read and ACL write
+(`results/windows-amd64-wine-probe.log`). The Windows PE binary is
 `PE32+ x86-64` and cross-builds from the same standard-library source.
+`netsh`/`schtasks`/package-manager mutation paths still require a real Windows
+Server host; the test VM has no KVM, and Windows Service installation and
+Windows core self-update remain future work.
 
 ## One-line installer and autostart
 

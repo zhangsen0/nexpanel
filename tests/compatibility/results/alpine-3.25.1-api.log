@@ -1,5 +1,6 @@
+alpine.tar.gz: OK
 === doctor alpine
-PASS [alpine] doctor ok=true distro=alpine alpine 3.25.1 supported=17 unsupported=23
+PASS [alpine] doctor ok=true distro=alpine alpine 3.25.1 supported=21 unsupported=23
 PASS [alpine] bootstrap
 PASS [alpine] login
 PASS [alpine] identity distro

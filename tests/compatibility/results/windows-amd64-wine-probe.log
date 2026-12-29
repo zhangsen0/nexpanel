@@ -1,0 +1,10 @@
+identity windows 10.0.19043 amd64 true 
+metrics 2 2058485760 1361199104 
+disks 2 
+processes 5 
+services 17 
+perms before 0666 root None 
+perms after 0444 root None 
+acl read count 3 
+acl first {SYSTEM allow F false}
+acl after write 3 

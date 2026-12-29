@@ -1,6 +1,12 @@
 {
   "capabilities": {
     "detail": {
+      "filesystem.acl.read": {
+        "supported": true
+      },
+      "filesystem.acl.write": {
+        "supported": true
+      },
       "filesystem.delete": {
         "supported": true
       },
@@ -8,6 +14,12 @@
         "supported": true
       },
       "filesystem.mkdir": {
+        "supported": true
+      },
+      "filesystem.permissions.read": {
+        "supported": true
+      },
+      "filesystem.permissions.write": {
         "supported": true
       },
       "filesystem.read": {
@@ -23,138 +35,124 @@
         "supported": true
       },
       "firewall.apply": {
-        "supported": false,
-        "reason": "not implemented in this build"
+        "supported": true
       },
       "firewall.firewalld": {
         "supported": false,
-        "reason": "not implemented in this build"
+        "reason": "not available on windows"
       },
       "firewall.iptables": {
         "supported": false,
-        "reason": "not implemented in this build"
+        "reason": "not available on windows"
       },
       "firewall.nftables": {
         "supported": false,
-        "reason": "not implemented in this build"
+        "reason": "not available on windows"
       },
       "firewall.status": {
-        "supported": false,
-        "reason": "not implemented in this build"
+        "supported": true
       },
       "firewall.ufw": {
         "supported": false,
-        "reason": "not implemented in this build"
+        "reason": "not available on windows"
       },
       "network.apply": {
-        "supported": false,
-        "reason": "not implemented in this build"
+        "supported": true
       },
       "network.interfaces": {
         "supported": true
       },
       "network.routes": {
-        "supported": false,
-        "reason": "not implemented in this build"
+        "supported": true
       },
       "package.apk": {
         "supported": false,
-        "reason": "not implemented in this build"
+        "reason": "not available on windows"
       },
       "package.apt": {
         "supported": false,
-        "reason": "not implemented in this build"
+        "reason": "not available on windows"
       },
       "package.dnf": {
         "supported": false,
-        "reason": "not implemented in this build"
+        "reason": "not available on windows"
       },
       "package.install": {
         "supported": false,
-        "reason": "not implemented in this build"
+        "reason": "package installation is disabled (AllowPackageInstall=false)"
       },
       "package.managers": {
         "supported": false,
-        "reason": "not implemented in this build"
+        "reason": "no supported package manager found (winget, choco, scoop)"
       },
       "package.pacman": {
         "supported": false,
-        "reason": "not implemented in this build"
+        "reason": "not available on windows"
       },
       "package.query": {
         "supported": false,
-        "reason": "not implemented in this build"
+        "reason": "winget.exe and choco.exe not found (scoop requires a shell and is not used)"
       },
       "package.winget": {
         "supported": false,
-        "reason": "not implemented in this build"
+        "reason": "winget.exe not found"
       },
       "package.yum": {
         "supported": false,
-        "reason": "not implemented in this build"
+        "reason": "not available on windows"
       },
       "process.list": {
-        "supported": false,
-        "reason": "not implemented in this build"
+        "supported": true
       },
       "process.signal": {
-        "supported": false,
-        "reason": "not implemented in this build"
+        "supported": true
       },
       "scheduler.apply": {
-        "supported": false,
-        "reason": "not implemented in this build"
+        "supported": true
       },
       "scheduler.cron": {
         "supported": false,
-        "reason": "not implemented in this build"
+        "reason": "not available on windows"
       },
       "scheduler.list": {
-        "supported": false,
-        "reason": "not implemented in this build"
+        "supported": true
       },
       "scheduler.schtasks": {
-        "supported": false,
-        "reason": "not implemented in this build"
+        "supported": true
       },
       "service.control": {
-        "supported": false,
-        "reason": "not implemented in this build"
+        "supported": true
       },
       "service.list": {
-        "supported": false,
-        "reason": "not implemented in this build"
+        "supported": true
       },
       "service.openrc": {
         "supported": false,
-        "reason": "not implemented in this build"
+        "reason": "not available on windows"
       },
       "service.sc": {
-        "supported": false,
-        "reason": "not implemented in this build"
+        "supported": true
       },
       "service.systemd": {
         "supported": false,
-        "reason": "not implemented in this build"
+        "reason": "not available on windows"
       },
       "service.sysv": {
         "supported": false,
-        "reason": "not implemented in this build"
+        "reason": "not available on windows"
       },
       "system.disks": {
-        "supported": false,
-        "reason": "not implemented in this build"
+        "supported": true
       },
       "system.identity": {
         "supported": true
       },
       "system.metrics": {
-        "supported": false,
-        "reason": "not implemented in this build"
+        "supported": true
       }
     },
-    "supported": 9,
-    "unsupported": 31
+    "supported": 27,
+    "unsupported": 17
   },
   "checks": {
     "builtin_plugins": {
@@ -171,13 +169,13 @@
   "identity": {
     "os": "windows",
     "distro": "windows",
-    "version": "unknown",
+    "version": "10.0.19043",
     "arch": "amd64",
     "hostname": "<test-vm>",
-    "kernel": "unknown",
-    "is_admin": false
+    "kernel": "10.0.19043",
+    "is_admin": true
   },
-  "loopback_address": "127.0.0.1:34741",
+  "loopback_address": "127.0.0.1:34713",
   "ok": true,
   "problems": null,
   "product": "NexPanel",
