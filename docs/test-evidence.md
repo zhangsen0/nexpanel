@@ -183,3 +183,27 @@ manager. Native Windows Server behavior (SCM, ACLs, firewall, native service
 installation) remains future work because the Windows adapter is a skeleton
 and the test VM has no KVM to boot a Windows VM. The Windows PE binary is
 `PE32+ x86-64` and cross-builds from the same standard-library source.
+
+## One-line installer and autostart
+
+The Linux installer was exercised on the same test VM using the default
+mirror proxy:
+
+```bash
+curl -fsSL https://gh-proxy.org/https://raw.githubusercontent.com/zhangsen0/nexpanel/main/install.sh | sudo sh
+```
+
+The run downloaded and SHA-256 verified the release binary, passed
+`paneld --doctor`, installed `/usr/local/bin/paneld` and private directories,
+generated a random initial Owner password (mode 0600 credential file), installed
+the systemd unit, and finished with:
+
+```text
+systemctl is-active nexpanel  -> active
+systemctl is-enabled nexpanel -> enabled
+```
+
+After `systemctl restart nexpanel`, login, session, navigation, dashboard and
+process-list APIs were verified again. The installer also contains an OpenRC
+path for Alpine-style systems; no systemd/OpenRC system falls back to a
+foreground-run instruction instead of pretending boot integration exists.
