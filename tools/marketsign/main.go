@@ -32,6 +32,8 @@ func main() {
 		err = signDoc(os.Args[2:])
 	case "sign-package":
 		err = signPackage(os.Args[2:])
+	case "sign-update":
+		err = signUpdate(os.Args[2:])
 	case "help", "-h", "--help":
 		usage()
 	default:
@@ -48,6 +50,45 @@ func usage() {
 	fmt.Fprintln(os.Stderr, "Usage:")
 	fmt.Fprintln(os.Stderr, "  marketsign sign-doc <file.json> --key FILE --out FILE.sig")
 	fmt.Fprintln(os.Stderr, "  marketsign sign-package <artifact.nxp> --id ID --version V --key FILE --out FILE.sig")
+	fmt.Fprintln(os.Stderr, "  marketsign sign-update --version V --channel stable --os linux --arch amd64 --size N --sha HEX --key FILE --out FILE.sig")
+}
+
+func signUpdate(args []string) error {
+	fs := flag.NewFlagSet("sign-update", flag.ContinueOnError)
+	version := fs.String("version", "", "release version")
+	channel := fs.String("channel", "stable", "release channel")
+	osName := fs.String("os", "", "artifact OS (linux/windows)")
+	arch := fs.String("arch", "", "artifact arch (amd64/arm64)")
+	size := fs.Int64("size", 0, "artifact size in bytes")
+	sha := fs.String("sha", "", "artifact sha256 hex")
+	keyPath := fs.String("key", "", "Ed25519 private key file")
+	out := fs.String("out", "", "signature output file")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if *version == "" || *osName == "" || *arch == "" || *size <= 0 || *sha == "" || *keyPath == "" || *out == "" {
+		return errors.New("sign-update requires version, os, arch, size, sha, key and out")
+	}
+	canonical, err := signature.CanonicalJSON(map[string]any{
+		"version": *version, "channel": *channel, "os": *osName, "arch": *arch,
+		"size_bytes": *size, "sha256": *sha,
+	})
+	if err != nil {
+		return err
+	}
+	priv, err := loadKey(*keyPath)
+	if err != nil {
+		return err
+	}
+	sig := signature.Sign(canonical, priv)
+	if sig == nil {
+		return errors.New("signing failed")
+	}
+	if err := os.WriteFile(*out, []byte(signature.EncodeSignature(sig)+"\n"), 0o644); err != nil {
+		return err
+	}
+	fmt.Fprintln(os.Stdout, signature.EncodeSignature(sig))
+	return nil
 }
 
 func signDoc(args []string) error {
