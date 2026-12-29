@@ -56,6 +56,12 @@
         "supported": false,
         "reason": "not available on windows"
       },
+      "group.apply": {
+        "supported": true
+      },
+      "group.list": {
+        "supported": true
+      },
       "network.apply": {
         "supported": true
       },
@@ -149,14 +155,20 @@
       },
       "system.metrics": {
         "supported": true
+      },
+      "user.apply": {
+        "supported": true
+      },
+      "user.list": {
+        "supported": true
       }
     },
-    "supported": 27,
+    "supported": 31,
     "unsupported": 17
   },
   "checks": {
     "builtin_plugins": {
-      "count": 5,
+      "count": 9,
       "ok": true
     },
     "capabilities": true,
@@ -175,7 +187,7 @@
     "kernel": "10.0.19043",
     "is_admin": true
   },
-  "loopback_address": "127.0.0.1:34713",
+  "loopback_address": "127.0.0.1:37013",
   "ok": true,
   "problems": null,
   "product": "NexPanel",

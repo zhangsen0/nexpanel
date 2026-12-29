@@ -169,6 +169,7 @@ cd nginx-manager
 `nexpanel plugin dev` 默认使用确定性 Mock Host，不操作真实主机；`--real-os` 会被拒绝。开发 CLI 不会进入目标 VPS。
 
 NexScript 是开发期语言，仅支持面板插件所需的最小子集（函数、map/list/string/int、if/while、Host 调用）。完整语法与 Host API 见 [sdk/README.md](sdk/README.md)、[sdk/host_api.md](sdk/host_api.md) 与 [sdk/host-api.schema.json](sdk/host-api.schema.json)。
+插件服务能力提供者模型见 [docs/service-providers.md](docs/service-providers.md)。
 
 ## 市场与发布
 

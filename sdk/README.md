@@ -197,7 +197,7 @@ regenerate it; `sdk` tests fail when the committed document is stale.
 
 ## Builtin plugin artifacts
 
-The five builtin plugins under `builtin-plugins/` use the same NexScript
+The nine builtin plugins under `builtin-plugins/` use the same NexScript
 compiler and Host API as third-party plugins. They are a synchronized runtime
 snapshot of `plugins/core/` in the
 [`nexpanel-plugins`](https://github.com/zhangsen0/nexpanel-plugins) monorepo;

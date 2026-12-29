@@ -53,6 +53,12 @@
         "supported": false,
         "reason": "ufw binary not found"
       },
+      "group.apply": {
+        "supported": true
+      },
+      "group.list": {
+        "supported": true
+      },
       "network.apply": {
         "supported": true
       },
@@ -145,14 +151,20 @@
       },
       "system.metrics": {
         "supported": true
+      },
+      "user.apply": {
+        "supported": true
+      },
+      "user.list": {
+        "supported": true
       }
     },
-    "supported": 35,
+    "supported": 39,
     "unsupported": 9
   },
   "checks": {
     "builtin_plugins": {
-      "count": 5,
+      "count": 9,
       "ok": true
     },
     "capabilities": true,
@@ -171,7 +183,7 @@
     "kernel": "5.14.0-763.el9.x86_64",
     "is_admin": true
   },
-  "loopback_address": "127.0.0.1:40941",
+  "loopback_address": "127.0.0.1:44703",
   "ok": true,
   "problems": null,
   "product": "NexPanel",

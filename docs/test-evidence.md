@@ -22,7 +22,7 @@ CGO_ENABLED=0 GOOS=linux  GOARCH=arm64 go build ./cmd/paneld   # ok
 CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build ./cmd/paneld  # ok
 
 ./bin/paneld --self-test
-{"builtin_plugins":5,"nvm":true,"ok":true,"storage":true,"version":"0.1.0"}
+{"builtin_plugins":9,"nvm":true,"ok":true,"storage":true,"version":"0.1.0"}
 ```
 
 The NVM suite covers verifier/bounds, fuel, stack/call depth, timeout,
@@ -104,7 +104,7 @@ accepted.
 All plugin sources now live in
 [`zhangsen0/nexpanel-plugins`](https://github.com/zhangsen0/nexpanel-plugins):
 
-- 8 plugins (5 `core.*`, 3 `example.*`) compiled, validated and tested by the
+- 12 plugins (9 `core.*`, 3 `example.*`) compiled, validated and tested by the
   plugin repository CI using the pinned 0.1.0 CLI;
 - `example.hello` was released as tag `example.hello-v1.0.0` by the
   tag-triggered release workflow; the workflow built, signed and uploaded
@@ -165,10 +165,15 @@ are committed under
 
 | Distribution / build | Doctor | Capabilities (supported / unsupported) | Live HTTP/plugin checks |
 |---|---|---:|---|
-| CentOS Stream 9 host | pass | 35 / 9 | full integration suite |
+| CentOS Stream 9 host | pass | 39 / 9 | full integration suite |
 | Ubuntu 24.04 base chroot | pass | 25 / 19 | pass |
 | Alpine 3.25.1 minirootfs (musl/BusyBox, no systemd) | pass | 21 / 23 | pass |
-| Windows amd64 PE32+ under Wine 9.0 | pass | 27 / 17 | pass (live API + Win32 probe) |
+| Windows amd64 PE32+ under Wine 9.0 | pass | 31 / 17 | pass (live API + Win32 probe) |
+
+The Ubuntu/Alpine rows were measured at the ACL milestone; the final provider
+release adds local account primitives and was measured on the CentOS host
+(39/9). The stream/container/database primitives were exercised by unit tests
+and dependency injection rather than by re-running the minimal rootfs matrix.
 
 Alpine (the minimal Linux target) successfully started storage, NVM, all
 embedded plugins, HTTP auth and file/metrics APIs without glibc or systemd.
@@ -177,13 +182,17 @@ Capabilities requiring unavailable tools or approved optional gates were
 reported as `UNSUPPORTED` with reasons rather than faked.
 
 Windows compatibility is runtime-verified under Wine 9.0 for the final Windows
-build: doctor reports 27 supported capabilities and 17 unsupported (the
-unsupported package-mutation entries have no winget/choco under Wine), and the
+build: doctor reports 31 supported capabilities and 17 unsupported (the
+unsupported package-mutation entries have no winget/choco under Wine); the
 live HTTP checks cover bootstrap, login, session, identity, capabilities,
-metrics, dashboard, process list, file list/write/read/delete, navigation and
-tasks. A Win32 probe additionally verified identity, metrics, disks, process
-listing, service enumeration, file mode projection, ACL read and ACL write
-(`results/windows-amd64-wine-probe.log`). The Windows PE binary is
+metrics, dashboard, process list, file list/write/read/delete, all four service
+providers active, navigation and tasks. A Win32 probe from the ACL milestone
+verified identity, metrics, disks, process listing, service enumeration, file
+mode projection, ACL read and ACL write (`results/windows-amd64-wine-probe.log`).
+The new Windows account primitive is cross-compiled and parser-tested; under
+Wine, `NetUserEnum` failed (`OS_OPERATION_FAILED`, native code 124) and account
+listing must be verified on a real Windows Server (see
+`results/windows-amd64-wine-accounts.log`). The Windows PE binary is
 `PE32+ x86-64` and cross-builds from the same standard-library source.
 `netsh`/`schtasks`/package-manager mutation paths still require a real Windows
 Server host; the test VM has no KVM, and Windows Service installation and
@@ -305,8 +314,32 @@ Unit tests cover fake Docker/Podman and MySQL/PostgreSQL CLI scripts (no real
 daemon/database), stream round trips larger than the adapter's 4 MiB read cap,
 archive traversal/symlink rejection, transfer token tamper/expiry/one-time
 upload, CORS/preflight, provider/consumer lifecycle and permission denial.
-The final Windows build was also exercised under Wine for the new local
-account/ACL/Win32 paths; netsh/schtasks/package-manager mutations still need a
-real Windows Server integration run. Docker, database servers and real Windows
-were not available on the test VM, and no container/database/backup management
-UI plugin has been built yet; these are service interfaces for future plugins.
+
+Live target checks on the 62 VM after installing `podman`, `mariadb` and
+`postgresql` clients:
+
+* the installed panel reports all four service providers `ACTIVE` with their
+  declared `provides` lists; `paneld --doctor` reports 39 supported / 9
+  unsupported capabilities (including the four `user.*`/`group.*` keys);
+* invoking the builtin provider entrypoints as the owner returned
+  `container.runtime` status `podman 5.8.5` and an empty container list, and
+  `database.client` detected `mariadb 10.5.29` and `psql (PostgreSQL) 13.23`;
+* `core.user-service` read real local accounts from `/etc/passwd`/`/etc/group`;
+* with a temporary `plugin_file_roots` grant, a `core.backup-service` provider
+  call created a signed download URL and an unauthenticated HTTPS GET streamed
+  `/etc/hostname` (the temporary config grant was restored immediately after
+  the test).
+
+Container/DB provider routing through the normal core broker is covered by the
+`internal/core` integration test with a test consumer plugin; the live
+provider entrypoint checks above exercise the builtin NVM plugins and real
+host CLIs/account files.
+
+Windows Wine/API evidence from the preceding ACL milestone remains recorded
+above; the new Windows local-account primitives are cross-compiled and
+covered by parser/validation tests, and still need a real Windows Server
+integration run. netsh/schtasks/package-manager mutations also need a real
+Windows Server. Docker and database **servers** were not available for live
+operation testing (the native clients were installed and detected), and no
+container/database/backup management UI plugin has been built yet; these are
+service interfaces for future plugins.

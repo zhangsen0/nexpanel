@@ -1,0 +1,11 @@
+users 0 OS_OPERATION_FAILED: user.list failed
+groups 0 
+create user 
+created user found false OS_OPERATION_FAILED: user.list failed
+create group 
+add member NOT_FOUND: member not found
+delete group 
+delete user 
+Authorization required, but no authorization protocol specified
+
+X connection to :99 broken (explicit kill or server shutdown).

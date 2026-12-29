@@ -1,12 +1,14 @@
-PASS bootstrap
-PASS login
-PASS identity windows
-PASS capabilities
-PASS metrics
-PASS dashboard
-PASS process list
-PASS file list
-PASS file write
-PASS file read
-PASS file delete
+PASS bootstrap 
+PASS login 
+PASS identity windows 
+PASS capabilities 
+PASS metrics 
+PASS dashboard 
+PASS process list 
+PASS plugins count 9 
+service plugins ['core.backup-service', 'core.container-service', 'core.database-service', 'core.user-service']
+PASS 4 providers active 
+PASS file write 
+PASS file read 
+PASS file delete 
 ALL WINDOWS FINAL CHECKS PASSED
