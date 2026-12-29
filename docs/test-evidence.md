@@ -43,11 +43,11 @@ Target: a user-provided test VM, CentOS Stream 9, Linux 5.14 x86_64,
 systemd 249. Core ran as root with a temporary data directory and
 loopback-only listener.
 
-The scripted integration run on the final `paneld-linux-amd64` build passed
-52 checks:
+The scripted integration run on the provider-release build (before the final
+market-only decoupling) passed 52 checks:
 
 * login, session, CSRF rejection, audit listing;
-* dynamic navigation and builtin plugin manifest/NVM execution;
+* dynamic navigation and test-fixture plugin manifest/NVM execution;
 * Linux identity and capability detection (systemd, dnf, network.apply
   correctly reported unsupported);
 * metrics, process list, process TERM signal on a disposable child;
@@ -56,7 +56,7 @@ The scripted integration run on the final `paneld-linux-amd64` build passed
   confirmation, and file content round trips;
 * path confinement (reads of `/etc/passwd` and a symlink pointing there were
   denied as `CAPABILITY_DENIED`);
-* builtin plugin disable/enable and uninstall protection;
+* test-fixture plugin disable/enable and uninstall protection;
 * read-only role restrictions (write denied, write-requiring menus hidden);
 * sandboxed plugin UI response with `sandbox allow-scripts` CSP and the Shell
   bridge asset.
@@ -65,7 +65,8 @@ The scripted integration run on the final `paneld-linux-amd64` build passed
 * update metadata signature verification (no update available for 0.1.0).
 
 The same run after replacing the binary also confirmed that the Owner account,
-audit history and configuration persisted across a restart.
+audit history and configuration persisted across a restart. The final
+market-only build and live official-plugin installation are recorded below.
 
 The temporary service, test files, test user and test scripts were removed.
 
@@ -75,8 +76,8 @@ Static official market (`zhangsen0/nexpanel-market`) validation:
 
 ```text
 python3 scripts/validate_market.py
-ok example.hello: 1 version(s)
-ok market index: 1 plugin(s)
+... (all 12 plugin records validated by downloading and verifying the signed packages)
+ok market index: 12 plugin(s)
 ```
 
 End-to-end install against the live GitHub market repository:
@@ -106,17 +107,52 @@ All plugin sources now live in
 
 - 12 plugins (9 `core.*`, 3 `example.*`) compiled, validated and tested by the
   plugin repository CI using the pinned 0.1.0 CLI;
-- `example.hello` was released as tag `example.hello-v1.0.0` by the
-  tag-triggered release workflow; the workflow built, signed and uploaded
-  `.nxp`, `.sig` and a market-record draft;
-- the market record was migrated from the old standalone
-  `nexpanel-plugin-hello` repository to the monorepo release URL, re-signed,
-  and the market CI passed; the old standalone repository was deleted;
-- installing the migrated market record was verified through the core proxy
-  prefix chain; the old standalone plugin repository is deleted;
-- `scripts/sync-builtins.sh` was run against the core checkout; only the
-  generated builtin snapshot README changes differed, and core tests pass after
-  synchronization.
+- all 12 plugins (9 `core.*` official, 3 `example.*`) were released through
+  `nexpanel-plugins` tags; each tag-triggered release workflow built, signed and
+  uploaded `.nxp`, `.sig` and a market-record draft;
+- the official market now contains signed records and package signatures for
+  all 12 plugins (`index.json` lists 12); the market validator downloaded every
+  package, verified its hash/signature and extracted its manifest;
+- the four official service-provider plugins were republished with `Official`
+  descriptions (not "Built-in") and their records reflect the same signed
+  packages;
+- `scripts/sync-builtins.sh` is now test-fixture-only; production `paneld` does
+  not embed the core `builtin-plugins/` directory.
+
+## Final market-only plugin deployment (62 VM)
+
+The final `paneld-linux-amd64` release (self-test:
+`{"embedded_plugins":0,...}`) was installed on the 62 test VM. The production
+binary was verified to have no embedded-plugin dependency with
+`go list -deps ./cmd/paneld` and the installed `--self-test`/`--doctor` reported
+no embedded plugins. The panel then started from zero installed plugins and
+used the built-in market shell page and official market:
+
+* `POST /api/v1/market/refresh` listed 12 official-market plugins;
+* the nine official plugins (`core.dashboard`, `core.file-manager`,
+  `core.process-manager`, `core.task-center`, `core.plugin-center`,
+  `core.container-service`, `core.database-service`, `core.user-service`,
+  `core.backup-service`) were installed with `approve_all` and all became
+  `ACTIVE` with `builtin:false`, `source_id:official` and
+  `signature_key_id:nexpanel-2026`;
+* dashboard, file-manager, container status/list, database engine detection
+  and local user listing were invoked through the installed official plugins;
+* the scoped file-root policy was demonstrated: `core.backup-service` transfer
+  worked only after a temporary `plugin_file_roots` grant for that plugin
+  (streamed `/etc/hostname` through the signed unauthenticated HTTPS URL), and
+  with the grant restored the same provider's hash call was rejected with
+  `CAPABILITY_DENIED`;
+* all nine market-installed plugins and their state persisted across a service
+  restart; no plugin was installed automatically with the core binary;
+* the runtime download mirror (`download.proxies` → `https://gh-proxy.org/`)
+  was used for market/package downloads;
+* CentOS doctor: 39 supported / 9 unsupported capabilities, `embedded_plugins`
+  count 0.
+
+The previous provider-milestone live checks (podman 5.8.5, mariadb 10.5.29,
+psql 13.23, real `/etc/passwd`/`/etc/group` reads and the signed transfer
+download) remain in the record; the final market-installed providers are the
+same code published as official packages, now decoupled from the core binary.
 
 ## Memory
 
@@ -151,13 +187,18 @@ shipped with NexPanel). The browser smoke test exercised the real UI:
 The run produced no console errors, no failed requests and no CSP violations
 (the only observed error in an intermediate run was an expected HTTP 501 from
 the intentionally disabled update source in that test configuration).
-Screenshots are under `docs/screenshots/`.
+Screenshots are under `docs/screenshots/`. This browser smoke test was run at
+the provider milestone. The final market-only build changed plugin
+provisioning and the fallback home route; it was verified through live HTTP/API
+checks and a service-restart persistence check, but the Chromium UI smoke was
+not repeated for that build.
 
 ## Multi-distribution compatibility (62 test VM)
 
-The `paneld --doctor` diagnostic was added for repeatable target checks. It
-validates temporary WAL storage, NVM, embedded plugins, OS identity/capability
-detection and a loopback listener without touching production data.
+The `paneld --doctor` diagnostic is used for repeatable target checks. It
+validates temporary WAL storage, NVM, that production has no embedded plugins,
+OS identity/capability detection and a loopback listener without touching
+production data.
 
 Target VM: x86_64, CentOS Stream 9 host, no KVM exposed. Raw doctor/API results
 are committed under
@@ -165,34 +206,39 @@ are committed under
 
 | Distribution / build | Doctor | Capabilities (supported / unsupported) | Live HTTP/plugin checks |
 |---|---|---:|---|
-| CentOS Stream 9 host | pass | 39 / 9 | full integration suite |
+| CentOS Stream 9 host | pass | 39 / 9 | final market-only build + full API suite |
 | Ubuntu 24.04 base chroot | pass | 25 / 19 | pass |
 | Alpine 3.25.1 minirootfs (musl/BusyBox, no systemd) | pass | 21 / 23 | pass |
 | Windows amd64 PE32+ under Wine 9.0 | pass | 31 / 17 | pass (live API + Win32 probe) |
 
-The Ubuntu/Alpine rows were measured at the ACL milestone; the final provider
-release adds local account primitives and was measured on the CentOS host
-(39/9). The stream/container/database primitives were exercised by unit tests
-and dependency injection rather than by re-running the minimal rootfs matrix.
+The Ubuntu/Alpine rows were measured at the ACL milestone; the final
+market-only release was measured on the CentOS host (39/9, `embedded_plugins:0`)
+and exercised with the nine official market plugins installed. The
+stream/container/database primitives were exercised by unit tests and
+dependency injection rather than by re-running the minimal rootfs matrix.
 
-Alpine (the minimal Linux target) successfully started storage, NVM, all
-embedded plugins, HTTP auth and file/metrics APIs without glibc or systemd.
+Alpine (the minimal Linux target) successfully started storage, NVM, its
+test-fixture plugins, HTTP auth and file/metrics APIs without glibc or systemd.
 Ubuntu 24.04 detected apt/SysV-style services; CentOS detected dnf/systemd.
 Capabilities requiring unavailable tools or approved optional gates were
 reported as `UNSUPPORTED` with reasons rather than faked.
 
-Windows compatibility is runtime-verified under Wine 9.0 for the final Windows
-build: doctor reports 31 supported capabilities and 17 unsupported (the
-unsupported package-mutation entries have no winget/choco under Wine); the
-live HTTP checks cover bootstrap, login, session, identity, capabilities,
-metrics, dashboard, process list, file list/write/read/delete, all four service
-providers active, navigation and tasks. A Win32 probe from the ACL milestone
+Windows compatibility was runtime-verified under Wine 9.0 at the provider
+milestone (the Windows build at that time embedded fixture plugins): doctor
+reported 31 supported capabilities and 17 unsupported (the unsupported
+package-mutation entries have no winget/choco under Wine); the live HTTP checks
+covered bootstrap, login, session, identity, capabilities, metrics, dashboard,
+process list, file list/write/read/delete, all four service providers active,
+navigation and tasks. A Win32 probe from the ACL milestone
 verified identity, metrics, disks, process listing, service enumeration, file
 mode projection, ACL read and ACL write (`results/windows-amd64-wine-probe.log`).
 The new Windows account primitive is cross-compiled and parser-tested; under
 Wine, `NetUserEnum` failed (`OS_OPERATION_FAILED`, native code 124) and account
 listing must be verified on a real Windows Server (see
-`results/windows-amd64-wine-accounts.log`). The Windows PE binary is
+`results/windows-amd64-wine-accounts.log`). The final no-embedded-plugin Windows
+PE binary was cross-compiled and self-test/doctor-compatible in the build, but
+its Wine/API matrix was not re-run after the market-only decoupling; a real
+Windows Server remains required for final integration. The Windows PE binary is
 `PE32+ x86-64` and cross-builds from the same standard-library source.
 `netsh`/`schtasks`/package-manager mutation paths still require a real Windows
 Server host; the test VM has no KVM, and Windows Service installation and
@@ -283,17 +329,18 @@ cross-build all pass.
 ## Plugin-provided system services
 
 The container/database/system-account/backup domains are implemented as
-built-in service provider plugins backed by thin core primitives:
+official service provider plugins distributed through the trusted official
+market and backed by thin core primitives. They are not embedded in production:
 
 - **provider framework**: manifest `provides`/`requires`, SemVer minimums,
   operation whitelists, provider uniqueness, consumer requirement gates,
   disable/remove dependency checks, service-authority invocation, original
   user audit identity, provider recursion depth/cycle checks, and consumer
   file-root propagation (`FileRootsPluginID`).
-- **built-in providers**: `core.container-service`, `core.database-service`,
-  `core.user-service`, `core.backup-service`, all built with the official SDK
-  CLI and synced from the plugin monorepo. They are embedded as built-ins and
-  have no navigation UI.
+- **official provider plugins**: `core.container-service`,
+  `core.database-service`, `core.user-service`, `core.backup-service`, built
+  with the official SDK CLI and published as signed official-market packages
+  with no navigation UI. They are installed/updated independently of core.
 - **core primitives**: `container.runtime` (Docker/Podman structured CLI),
   `database.client` (MySQL/MariaDB/PostgreSQL CLI clients, passwords only in
   child env/stdin), `system.account.*` (Linux account files/shadow utilities;
@@ -301,10 +348,10 @@ built-in service provider plugins backed by thin core primitives:
   (chunked >4 MiB files, tar/tar.gz/zip, HMAC-signed transfer URLs).
 - **end-to-end core test**: `TestProviderServicePluginsAvailableToConsumerPlugins`
   loads a test consumer plugin that `requires` `system.user.read` and
-  `backup.hash`; calls are routed through the real builtin `core.user-service`
-  and `core.backup-service` provider plugins to the mock OS adapter and the
-  stream service. The test verifies provider resolution, service authority,
-  original-user scope, file-root propagation, and results.
+  `backup.hash`; calls are routed through fixture-loaded official
+  `core.user-service` and `core.backup-service` provider code to the mock OS
+  adapter and stream service. The test verifies provider resolution, service
+  authority, original-user scope, file-root propagation, and results.
 - **schema/SDK**: `sdk/host-api.schema.json` now has 61 capabilities (9 core
   primitives + 14 provider-marked capabilities plus the previous surface);
   provider build validation permits dynamic operations only for manifests with
@@ -318,27 +365,32 @@ upload, CORS/preflight, provider/consumer lifecycle and permission denial.
 Live target checks on the 62 VM after installing `podman`, `mariadb` and
 `postgresql` clients:
 
-* the installed panel reports all four service providers `ACTIVE` with their
-  declared `provides` lists; `paneld --doctor` reports 39 supported / 9
-  unsupported capabilities (including the four `user.*`/`group.*` keys);
-* invoking the builtin provider entrypoints as the owner returned
-  `container.runtime` status `podman 5.8.5` and an empty container list, and
-  `database.client` detected `mariadb 10.5.29` and `psql (PostgreSQL) 13.23`;
+* at the provider milestone, all four service providers were `ACTIVE` and
+  `paneld --doctor` reported 39 supported / 9 unsupported capabilities
+  (including the four `user.*`/`group.*` keys);
+* invoking provider entrypoints returned `container.runtime` status
+  `podman 5.8.5` and an empty container list, and `database.client` detected
+  `mariadb 10.5.29` and `psql (PostgreSQL) 13.23`;
 * `core.user-service` read real local accounts from `/etc/passwd`/`/etc/group`;
 * with a temporary `plugin_file_roots` grant, a `core.backup-service` provider
   call created a signed download URL and an unauthenticated HTTPS GET streamed
   `/etc/hostname` (the temporary config grant was restored immediately after
-  the test).
+  the test);
+* after the final market-only deployment, the nine official plugins were
+  installed from the official market (all `ACTIVE`, `builtin:false`), and the
+  same container/database/user checks passed; the backup provider was again
+  granted a temporary root for one signed transfer test and restored
+  immediately. All nine installed plugins and their active state survived a
+  service restart.
 
 Container/DB provider routing through the normal core broker is covered by the
 `internal/core` integration test with a test consumer plugin; the live
-provider entrypoint checks above exercise the builtin NVM plugins and real
-host CLIs/account files.
+provider entrypoint checks above exercise the official NVM plugins and real
+host CLIs/account files, now installed independently from the market.
 
-Windows Wine/API evidence from the preceding ACL milestone remains recorded
-above; the new Windows local-account primitives are cross-compiled and
-covered by parser/validation tests, and still need a real Windows Server
-integration run. netsh/schtasks/package-manager mutations also need a real
+Windows Wine/API evidence from earlier milestones remains recorded above; the
+current Windows local-account primitives are cross-compiled and covered by
+parser/validation tests, and still need a real Windows Server integration run. netsh/schtasks/package-manager mutations also need a real
 Windows Server. Docker and database **servers** were not available for live
 operation testing (the native clients were installed and detected), and no
 container/database/backup management UI plugin has been built yet; these are

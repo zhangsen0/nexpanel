@@ -18,24 +18,28 @@ Notes:
 
 * No third-party runtime is required inside the Linux test root filesystems;
   `paneld` is a static binary and `--doctor` uses only `/proc`, `/sys`, `/tmp`
-  and embedded plugins.
+  and no production-embedded plugins.
 * Alpine is the minimal test: 3.7 MiB minirootfs, musl libc, BusyBox, no
   systemd. Unsupported capabilities such as systemd service control are
   reported as `UNSUPPORTED`, while core startup, storage, NVM, plugins, local
   HTTP, file manager and metrics work.
 * Wine is not a native Windows Server test. It verifies the Windows PE core can
-  launch, serve HTTP, authenticate, use storage/NVM/embedded plugins, and run
+  launch, serve HTTP, authenticate, use storage/NVM and fixture plugins, and run
   the Win32-backed metrics, disk, process, service, permission and ACL paths
   (see `results/windows-amd64-wine-probe.log`). `netsh`/`schtasks`/`winget`/
   `choco` mutation paths still need a real Windows Server integration run; the
-  Linux-host build, Windows cross-build and parser/validation tests pass.
+  final no-embedded-plugin Windows binary was cross-compiled and parser/validation
+  tests pass, but its Wine matrix was not re-run after the market-only decoupling.
   The Windows PE binary is `PE32+ x86-64` and cross-builds from the same
   standard-library source. The Windows local-account probe under Wine failed
   to enumerate users (`OS_OPERATION_FAILED`, native code 124); this path needs
   verification on a real Windows Server.
 * A Rocky Linux 9 container rootfs download was attempted but was too slow on
   this VM; the RHEL-family path is covered by the CentOS Stream 9 host run.
-* Ubuntu and Alpine rows were captured at the ACL milestone. The final provider
-  release was measured on the CentOS host; the new stream/container/database
-  primitives were covered by unit tests and injected-service integration tests
-  rather than by re-running the minimal rootfs matrix.
+* Ubuntu and Alpine rows were captured at the ACL milestone. The final
+  market-only release was measured on the CentOS host (embedded_plugins:0) and
+  the nine official plugins were installed live from the official market; the
+  stream/container/database primitives were covered by unit tests and
+  injected-service integration tests rather than by re-running the minimal
+  rootfs matrix. The Windows row is from the provider milestone, before the
+  final no-embedded-plugin build.

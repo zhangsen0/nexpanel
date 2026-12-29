@@ -163,11 +163,11 @@
     "unsupported": 9
   },
   "checks": {
-    "builtin_plugins": {
-      "count": 9,
+    "capabilities": true,
+    "embedded_plugins": {
+      "count": 0,
       "ok": true
     },
-    "capabilities": true,
     "identity": true,
     "loopback": true,
     "nvm": true,
@@ -179,11 +179,11 @@
     "distro": "centos",
     "version": "9",
     "arch": "amd64",
-    "hostname": "<test-vm>",
+    "hostname": "VM-0-11-centos",
     "kernel": "5.14.0-763.el9.x86_64",
     "is_admin": true
   },
-  "loopback_address": "127.0.0.1:44703",
+  "loopback_address": "127.0.0.1:46525",
   "ok": true,
   "problems": null,
   "product": "NexPanel",
