@@ -39,7 +39,10 @@ func TestSchemaLoads(t *testing.T) {
 		"system.firewall.read", "system.firewall.apply", "package.query", "package.install",
 		"system.scheduler.read", "system.scheduler.apply",
 		"filesystem.list", "filesystem.read", "filesystem.write", "filesystem.mkdir",
-		"filesystem.delete", "filesystem.rename", "tasks.read", "tasks.cancel", "logs.read",
+		"filesystem.delete", "filesystem.rename",
+		"filesystem.permissions.read", "filesystem.permissions.write",
+		"filesystem.acl.read", "filesystem.acl.write",
+		"tasks.read", "tasks.cancel", "logs.read",
 		"market.read", "market.manage", "market.refresh", "plugin.install", "plugin.update",
 		"plugin.read", "update.read", "update.apply",
 	}
@@ -135,6 +138,22 @@ func TestSchemaOperationsAndPermissions(t *testing.T) {
 	schedApply, ok := s.Capability("system.scheduler.apply")
 	if !ok || schedApply.Risk != "high" || !schedApply.RequiresConfirmation {
 		t.Fatalf("system.scheduler.apply = %+v, want high risk with confirmation", schedApply)
+	}
+	for _, id := range []string{"filesystem.permissions.read", "filesystem.acl.read"} {
+		c, ok := s.Capability(id)
+		if !ok || c.Risk != "low" || c.RequiresConfirmation {
+			t.Fatalf("%s = %+v, want low risk without confirmation", id, c)
+		}
+	}
+	for _, id := range []string{"filesystem.permissions.write", "filesystem.acl.write"} {
+		c, ok := s.Capability(id)
+		if !ok || c.Risk != "high" || !c.RequiresConfirmation {
+			t.Fatalf("%s = %+v, want high risk with confirmation", id, c)
+		}
+	}
+	aclWrite, _ := s.Capability("filesystem.acl.write")
+	if len(aclWrite.Operations) != 1 || aclWrite.Operations[0].Name != "write" {
+		t.Fatalf("filesystem.acl.write operations = %+v", aclWrite.Operations)
 	}
 }
 

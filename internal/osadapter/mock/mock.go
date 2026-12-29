@@ -68,6 +68,12 @@ type Adapter struct {
 	// captured snapshot and drops it.
 	pendingNetwork  map[string]networkSnapshot
 	pendingFirewall map[string]firewallSnapshot
+
+	// In-memory permission and ACL overrides keyed by canonical virtual path.
+	// Entries that are not present are derived from the underlying mock
+	// filesystem entry (mode, owner and group from the selected profile).
+	filePermissions map[string]contract.FilePermissions
+	fileACLs        map[string][]contract.ACLEntry
 }
 
 var _ contract.Adapter = (*Adapter)(nil)
@@ -135,6 +141,8 @@ func New(opts Options) *Adapter {
 	for k, v := range p.packages {
 		a.packages[k] = v
 	}
+	a.filePermissions = map[string]contract.FilePermissions{}
+	a.fileACLs = map[string][]contract.ACLEntry{}
 
 	if a.initErr == nil && len(opts.Files) > 0 {
 		a.mu.Lock()
@@ -239,7 +247,9 @@ func buildCapabilities(p *profile) map[string]contract.Capability {
 		contract.CapIdentity, contract.CapMetrics, contract.CapDisks,
 		contract.CapFilesystemList, contract.CapFilesystemStat, contract.CapFilesystemRead,
 		contract.CapFilesystemWrite, contract.CapFilesystemMkdir, contract.CapFilesystemDelete,
-		contract.CapFilesystemRename, contract.CapProcessList, contract.CapProcessSignal,
+		contract.CapFilesystemRename, contract.CapFilesystemPermissionsRead,
+		contract.CapFilesystemPermissionsWrite, contract.CapFilesystemACLRead,
+		contract.CapFilesystemACLWrite, contract.CapProcessList, contract.CapProcessSignal,
 		contract.CapServiceList, contract.CapServiceControl,
 		contract.CapNetworkInterfaces, contract.CapNetworkRoutes, contract.CapNetworkApply,
 		contract.CapFirewallStatus, contract.CapFirewallApply,

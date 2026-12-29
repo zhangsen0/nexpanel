@@ -190,7 +190,9 @@ func (b *Broker) Invoke(ctx context.Context, sc Context, capability, operation s
 		}
 		return b.Adapter.PackageInstall(ctx, name)
 	case "filesystem.list", "filesystem.read", "filesystem.write", "filesystem.mkdir",
-		"filesystem.delete", "filesystem.rename":
+		"filesystem.delete", "filesystem.rename",
+		"filesystem.permissions.read", "filesystem.permissions.write",
+		"filesystem.acl.read", "filesystem.acl.write":
 		return b.filesystem(ctx, sc, capability, operation, args)
 	case "tasks.read":
 		return b.tasksRead(ctx, operation, args)
@@ -446,7 +448,10 @@ func (b *Broker) filesystem(ctx context.Context, sc Context, capability, operati
 	if path == "" {
 		return nil, errs.Invalid("path 不能为空")
 	}
-	clean, err := b.authorizePath(roots, path, capability == "filesystem.write" || capability == "filesystem.mkdir" || capability == "filesystem.delete" || capability == "filesystem.rename")
+	write := capability == "filesystem.write" || capability == "filesystem.mkdir" ||
+		capability == "filesystem.delete" || capability == "filesystem.rename" ||
+		capability == "filesystem.permissions.write" || capability == "filesystem.acl.write"
+	clean, err := b.authorizePath(roots, path, write)
 	if err != nil {
 		return nil, err
 	}
@@ -544,6 +549,51 @@ func (b *Broker) filesystem(ctx context.Context, sc Context, capability, operati
 			return nil, err
 		}
 		return map[string]any{"path": clean, "new_path": dest, "ok": true}, nil
+	case "filesystem.permissions.read":
+		switch operation {
+		case "", "read":
+			return b.Adapter.FilesystemPermissions(ctx, clean)
+		default:
+			return nil, errs.Invalid("未知权限读取操作")
+		}
+	case "filesystem.permissions.write":
+		switch operation {
+		case "", "write":
+			mode := strings.TrimSpace(stringArg(args, "mode", ""))
+			owner := strings.TrimSpace(stringArg(args, "owner", ""))
+			group := strings.TrimSpace(stringArg(args, "group", ""))
+			if mode == "" && owner == "" && group == "" {
+				return nil, errs.Invalid("mode、owner、group 不能同时为空")
+			}
+			perms := osadapter.FilePermissions{Mode: mode, Owner: owner, Group: group}
+			if aerr := b.Adapter.FilesystemSetPermissions(ctx, clean, perms); aerr != nil {
+				return nil, aerr
+			}
+			return map[string]any{"path": clean, "ok": true}, nil
+		default:
+			return nil, errs.Invalid("未知权限变更操作")
+		}
+	case "filesystem.acl.read":
+		switch operation {
+		case "", "read":
+			return b.Adapter.FilesystemACLRead(ctx, clean)
+		default:
+			return nil, errs.Invalid("未知 ACL 读取操作")
+		}
+	case "filesystem.acl.write":
+		switch operation {
+		case "", "write":
+			var entries []osadapter.ACLEntry
+			if derr := decodeArg(args, "entries", &entries); derr != nil {
+				return nil, derr
+			}
+			if aerr := b.Adapter.FilesystemACLWrite(ctx, clean, entries); aerr != nil {
+				return nil, aerr
+			}
+			return map[string]any{"path": clean, "count": len(entries), "ok": true}, nil
+		default:
+			return nil, errs.Invalid("未知 ACL 变更操作")
+		}
 	}
 	return nil, errs.New(errs.Unsupported, "不支持的文件操作")
 }

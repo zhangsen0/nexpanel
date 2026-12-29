@@ -245,6 +245,11 @@ plugins only need plugin code and capability declarations:
   `@hourly/@daily/@weekly/@monthly/@yearly` macros and `@every <duration>`,
   persisted across restart and cancellable like normal jobs. The
   `scheduled-job` template now exports the scheduled handler.
+- Filesystem permissions and ACL interfaces were added:
+  `filesystem.permissions.read/write` and `filesystem.acl.read/write`.
+  Linux uses POSIX mode/owner/group plus `getfacl`/`setfacl` when installed;
+  Windows uses Win32 security APIs with allow/deny/inherited ACEs. Permission
+  and ACL writes are high-risk capabilities requiring confirmation.
 
 Validation on the development host: `go test ./...`, `go vet ./...`,
 `scripts/check-stdlib-only.sh`, Linux arm64 cross-build and Windows amd64

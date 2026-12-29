@@ -185,11 +185,16 @@ func (a *Adapter) Capabilities(ctx context.Context) (contract.CapabilityReport, 
 		contract.CapIdentity, contract.CapMetrics, contract.CapDisks,
 		contract.CapFilesystemList, contract.CapFilesystemStat, contract.CapFilesystemRead,
 		contract.CapFilesystemWrite, contract.CapFilesystemMkdir, contract.CapFilesystemDelete,
-		contract.CapFilesystemRename, contract.CapProcessList, contract.CapProcessSignal,
+		contract.CapFilesystemRename, contract.CapFilesystemPermissionsRead,
+		contract.CapFilesystemPermissionsWrite, contract.CapProcessList, contract.CapProcessSignal,
 		contract.CapNetworkInterfaces, contract.CapNetworkRoutes,
 	} {
 		set(key, true, "")
 	}
+	_, hasGetfacl := a.lookTool("getfacl")
+	_, hasSetfacl := a.lookTool("setfacl")
+	set(contract.CapFilesystemACLRead, hasGetfacl, toolReason(hasGetfacl, "getfacl"))
+	set(contract.CapFilesystemACLWrite, hasSetfacl, toolReason(hasSetfacl, "setfacl"))
 
 	// Services.
 	_, hasSystemctl := a.lookTool("systemctl")

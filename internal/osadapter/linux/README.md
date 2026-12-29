@@ -45,6 +45,35 @@ change the root; tests construct `linux.New` directly to use a temporary root.
   `Root`; parent directories are resolved with `EvalSymlinks` and a resolved
   target outside the root is rejected with `PERMISSION_DENIED`. Writes through
   a symlink are refused.
+  * **Permissions** — `FilesystemPermissions` uses Lstat semantics: the final
+    component is reported as a symlink itself rather than followed, while
+    parent directories are symlink-resolved inside `Root`. Mode is four-digit
+    octal text (for example `0644`). Owner and Group are resolved through the
+    host account database and fall back to decimal numeric IDs if lookup
+    fails. `FilesystemSetPermissions` is a partial update (empty fields stay
+    unchanged; an all-empty request is `INVALID_ARGUMENT`). Mode accepts 3 or
+    4 octal digits and rejects setuid/setgid/sticky or other unsupported bits.
+    Owner/Group accept account names or decimal numeric IDs. A final symlink
+    is refused with `PERMISSION_DENIED`; chown/chmod never follow a link and
+    never escape `Root`.
+  * **POSIX ACLs** — `FilesystemACLRead` uses `getfacl -p --absolute-names
+    <root-confined path>` and parses the access ACL into entries with
+    principals `u`, `g`, `m`, `o`, `u:name` and `g:name`, `Type` `allow`,
+    symbolic permissions (`rwx`, `r-x`, `---`), and `Inherited` false.
+    Symlinks are resolved only when the target stays inside `Root` (like
+    `FilesystemRead`); escaping symlinks are rejected with
+    `PERMISSION_DENIED`. `#effective:` comments and `default:` entries are
+    skipped. Missing `getfacl` returns `UNSUPPORTED`.
+    `FilesystemACLWrite` validates principals,
+    `allow`/empty types and symbolic permissions (rejecting control
+    characters, shell metacharacters and unknown tags), requires `setfacl`,
+    refuses final symlinks, snapshots the previous ACL with `getfacl` when
+    available, and applies `setfacl -b <path>` followed by one fixed-argv
+    `setfacl -m <spec> <path>` per entry (`u::rwx`, `g::r-x`, `m::rwx`,
+    `o::---`, `u:name:rwx`, `g:name:r-x`). Missing `setfacl` returns
+    `UNSUPPORTED`. If a later apply step fails, the captured ACL is restored
+    best-effort with the same fixed-argv commands and the original structured
+    error is returned. Empty entries clear the extended ACL (`setfacl -b`).
 * **Processes** — `/proc/[0-9]/*` parsed for pid/ppid/name/state/rss/cmdline/
   user/start time; lifetime-average CPU percent; filter and limit; signals
   limited to `TERM, KILL, HUP, INT, USR1, USR2` with validation. Missing PIDs
@@ -123,7 +152,11 @@ valid `ip -j` JSON; `firewall.apply` only when `nft` or `iptables` is
 available; `scheduler.apply` when `/etc/cron.d` exists or a cron tool is
 present; and `package.install` only when `AllowPackageInstall` is true and at
 least one supported package manager is detected. Every unsupported capability
-carries a human-readable reason.
+carries a human-readable reason. `filesystem.permissions.read` and
+`filesystem.permissions.write` are always supported on Linux;
+`filesystem.acl.read` and `filesystem.acl.write` are reported supported only
+when `getfacl` and `setfacl` (respectively) are detected, with
+`getfacl binary not found` / `setfacl binary not found` reasons otherwise.
 
 ## Command execution rules
 
@@ -162,6 +195,19 @@ metacharacters.
   parse arbitrary existing nft rule expressions.
 * Managed cron entries run as `root` and the task name is not stored in the
   cron file; `SchedulerList` reports the managed task ID as the name.
+* Permission/ACL owner and group name lookup uses the host account database;
+  `Root` does not virtualize `/etc/passwd` or `/etc/group`, and lookup failures
+  fall back to numeric IDs.
+* `FilesystemSetPermissions` and `FilesystemACLWrite` refuse a final symlink
+  rather than following it. Like the rest of the filesystem API, there is a
+  small TOCTOU window between Lstat/parent resolution and chmod/lchown or
+  `setfacl`; `openat2`-style kernel confinement is not used.
+* ACL support covers POSIX access ACLs only. Default ACLs, NFSv4/rich ACLs and
+  SELinux labels are not represented. `FilesystemACLWrite` clears extended and
+  default ACLs (`setfacl -b`) before applying the requested access entries, so
+  a default ACL is not preserved; rollback is best-effort and only possible
+  when `getfacl` is available. ACL writes and permission updates are not
+  atomic against concurrent changes.
 * Firewall status, package queries and service calls depend on installed tools
   and privileges; failures are surfaced as structured errors.
 * Enabled state for systemd services is not queried (avoids a second command
@@ -173,11 +219,15 @@ metacharacters.
 
 ## Tests
 
-`linux_test.go` and `linux_mutation_test.go` (`//go:build linux`) cover
+`linux_test.go`, `linux_mutation_test.go` and `permissions_test.go`
+(`//go:build linux`) cover
 identity/capabilities, fake-tool detection, tool allowlisting and argv,
 timeouts, cancellation, command output bounds, environment whitelist, metrics,
 disks, process listing/validation, filesystem confinement and symlink escapes,
-cron parsing, firewall parsing, and all mutation paths. Network and firewall
+cron parsing, firewall parsing, permission mode/owner/group round-trips,
+invalid modes and accounts, Lstat symlink behavior, ACL capability detection,
+getfacl parsing, fixed-argv getfacl/setfacl ordering, ACL validation, ACL
+rollback on failure, and all mutation paths. Network and firewall
 tests use fake `ip`/`iptables`/`nft` scripts in temporary `ToolDirs` plus a
 temporary `Root`; they never touch host networking, firewall or cron. Package
 install tests use fake manager scripts with the gate on and off. Failure paths

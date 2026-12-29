@@ -13,6 +13,7 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf8"
+	"unsafe"
 
 	"github.com/zhangsen0/nexpanel/internal/errs"
 	"github.com/zhangsen0/nexpanel/internal/osadapter/contract"
@@ -1108,3 +1109,294 @@ func firewallRuleToNormalized(rule contract.FirewallRule, name string) normalize
 		Comment:  rule.Comment,
 	}
 }
+
+// ---------------------------------------------------------------------------
+// File permissions and ACL helpers
+// ---------------------------------------------------------------------------
+
+const (
+	maxACLEntries = 256
+
+	// ACCESS_MASK bits used by file objects.
+	accessMaskFileReadData        uint32 = 0x00000001
+	accessMaskFileWriteData       uint32 = 0x00000002
+	accessMaskFileAppendData      uint32 = 0x00000004
+	accessMaskFileReadEA          uint32 = 0x00000008
+	accessMaskFileWriteEA         uint32 = 0x00000010
+	accessMaskFileExecute         uint32 = 0x00000020
+	accessMaskFileDeleteChild     uint32 = 0x00000040
+	accessMaskFileReadAttributes  uint32 = 0x00000080
+	accessMaskFileWriteAttributes uint32 = 0x00000100
+	accessMaskDelete              uint32 = 0x00010000
+	accessMaskReadControl         uint32 = 0x00020000
+	accessMaskWriteDAC            uint32 = 0x00040000
+	accessMaskWriteOwner          uint32 = 0x00080000
+	accessMaskSynchronize         uint32 = 0x00100000
+	accessMaskSystemSecurity      uint32 = 0x01000000
+	accessMaskGenericAll          uint32 = 0x10000000
+	accessMaskGenericExecute      uint32 = 0x20000000
+	accessMaskGenericWrite        uint32 = 0x40000000
+	accessMaskGenericRead         uint32 = 0x80000000
+
+	// Frequently used composite file access masks.
+	accessMaskFileFull        uint32 = 0x001F01FF // F
+	accessMaskFileModify      uint32 = 0x001301BF // M
+	accessMaskFileReadExecute uint32 = 0x001200A9 // RX
+	accessMaskFileRead        uint32 = 0x00120089 // R
+	accessMaskFileWrite       uint32 = 0x00120116 // W
+	accessMaskFileDelete      uint32 = 0x00010000 // D
+)
+
+type maskToken struct {
+	token string
+	mask  uint32
+}
+
+// maskTokens lists the icacls-style specific rights. Simple tokens (F, M, RX,
+// R, W, D, N) are handled separately because they are composite masks.
+var maskTokens = []maskToken{
+	{"DE", accessMaskDelete},
+	{"RC", accessMaskReadControl},
+	{"WDAC", accessMaskWriteDAC},
+	{"WO", accessMaskWriteOwner},
+	{"S", accessMaskSynchronize},
+	{"AS", accessMaskSystemSecurity},
+	{"RD", accessMaskFileReadData},
+	{"WD", accessMaskFileWriteData},
+	{"AD", accessMaskFileAppendData},
+	{"REA", accessMaskFileReadEA},
+	{"WEA", accessMaskFileWriteEA},
+	{"X", accessMaskFileExecute},
+	{"DC", accessMaskFileDeleteChild},
+	{"RA", accessMaskFileReadAttributes},
+	{"WA", accessMaskFileWriteAttributes},
+	{"GA", accessMaskGenericAll},
+	{"GR", accessMaskGenericRead},
+	{"GW", accessMaskGenericWrite},
+	{"GE", accessMaskGenericExecute},
+}
+
+// accessMaskToTokens renders an ACCESS_MASK in a documented icacls-style form:
+// a simple token (F, M, RX, R, W, D, N), a comma-separated list of specific
+// tokens in maskTokens order, or 0xXXXXXXXX when bits outside that vocabulary
+// are present. The result round-trips through tokensToAccessMask.
+func accessMaskToTokens(mask uint32) string {
+	switch mask {
+	case 0:
+		return "N"
+	case accessMaskFileFull:
+		return "F"
+	case accessMaskFileModify:
+		return "M"
+	case accessMaskFileReadExecute:
+		return "RX"
+	case accessMaskFileRead:
+		return "R"
+	case accessMaskFileWrite:
+		return "W"
+	case accessMaskFileDelete:
+		return "D"
+	}
+	tokens := make([]string, 0, 8)
+	var known uint32
+	for _, t := range maskTokens {
+		if mask&t.mask != 0 {
+			tokens = append(tokens, t.token)
+			known |= t.mask
+		}
+	}
+	if mask&^known != 0 {
+		return fmt.Sprintf("0x%08X", mask)
+	}
+	if len(tokens) == 0 {
+		return "N"
+	}
+	return strings.Join(tokens, ",")
+}
+
+// tokensToAccessMask parses the inverse of accessMaskToTokens. It is strict:
+// unknown tokens, empty elements and out-of-range hex values are rejected.
+func tokensToAccessMask(text string) (uint32, bool) {
+	s := strings.TrimSpace(text)
+	if s == "" || len(s) > 256 {
+		return 0, false
+	}
+	if len(s) >= 2 && s[0] == '0' && (s[1] == 'x' || s[1] == 'X') {
+		if len(s) == 2 {
+			return 0, false
+		}
+		v, err := strconv.ParseUint(s[2:], 16, 32)
+		if err != nil {
+			return 0, false
+		}
+		return uint32(v), true
+	}
+	parts := strings.Split(s, ",")
+	var mask uint32
+	sawNoAccess := false
+	for _, part := range parts {
+		token := strings.ToUpper(strings.TrimSpace(part))
+		if token == "" {
+			return 0, false
+		}
+		switch token {
+		case "N":
+			sawNoAccess = true
+		case "F":
+			mask |= accessMaskFileFull
+		case "M":
+			mask |= accessMaskFileModify
+		case "RX":
+			mask |= accessMaskFileReadExecute
+		case "R":
+			mask |= accessMaskFileRead
+		case "W":
+			mask |= accessMaskFileWrite
+		case "D":
+			mask |= accessMaskFileDelete
+		default:
+			found := false
+			for _, t := range maskTokens {
+				if t.token == token {
+					mask |= t.mask
+					found = true
+					break
+				}
+			}
+			if !found {
+				return 0, false
+			}
+		}
+	}
+	if sawNoAccess {
+		if len(parts) != 1 {
+			return 0, false
+		}
+		return 0, true
+	}
+	return mask, true
+}
+
+// aceHeader mirrors ACE_HEADER.
+type aceHeader struct {
+	AceType  uint8
+	AceFlags uint8
+	AceSize  uint16
+}
+
+// parseACE decodes a basic ACCESS_ALLOWED_ACE or ACCESS_DENIED_ACE from raw
+// bytes. It returns the raw SID bytes (valid only while data is alive) and
+// rejects malformed ACEs.
+func parseACE(data []byte) (aceType, aceFlags uint8, mask uint32, sid []byte, ok bool) {
+	if len(data) < 8 {
+		return 0, 0, 0, nil, false
+	}
+	size := int(binary.LittleEndian.Uint16(data[2:4]))
+	if size < 8 || size > len(data) {
+		return 0, 0, 0, nil, false
+	}
+	sid = data[8:size]
+	if len(sid) < 8 { // sizeof(SID): revision+count+authority = 8 bytes
+		return 0, 0, 0, nil, false
+	}
+	return data[0], data[1], binary.LittleEndian.Uint32(data[4:8]), sid, true
+}
+
+type normalizedACLEntry struct {
+	Principal string
+	Type      string
+	Mask      uint32
+}
+
+func validatePrincipal(principal string) *errs.Error {
+	if principal == "" {
+		return invalidArg("ACL principal is required")
+	}
+	if len(principal) > 256 {
+		return invalidArg("ACL principal is too long")
+	}
+	if principal != strings.TrimSpace(principal) {
+		return invalidArg("ACL principal must not have surrounding whitespace")
+	}
+	if err := validateNoControl(principal, "ACL principal"); err != nil {
+		return err
+	}
+	if strings.ContainsAny(principal, `"`) {
+		return invalidArg("invalid ACL principal")
+	}
+	return nil
+}
+
+// validateACLEntries validates a replacement DACL before any native call.
+// Type must be allow or deny (empty is rejected). The Inherited flag is
+// advisory on write: Windows computes inheritance, so every supplied entry is
+// installed as an explicit ACE and the flag is ignored.
+func validateACLEntries(entries []contract.ACLEntry) ([]normalizedACLEntry, *errs.Error) {
+	if len(entries) > maxACLEntries {
+		return nil, invalidArg(fmt.Sprintf("too many ACL entries (maximum %d)", maxACLEntries))
+	}
+	out := make([]normalizedACLEntry, 0, len(entries))
+	for _, entry := range entries {
+		principal := strings.TrimSpace(entry.Principal)
+		if e := validatePrincipal(principal); e != nil {
+			return nil, e
+		}
+		entryType := strings.ToLower(strings.TrimSpace(entry.Type))
+		if entryType != "allow" && entryType != "deny" {
+			return nil, invalidArg("ACL entry type must be allow or deny")
+		}
+		mask, ok := tokensToAccessMask(entry.Permissions)
+		if !ok {
+			return nil, invalidArg("invalid ACL permissions; use F, M, RX, R, W, D, N, specific tokens such as RD,WD, or 0xXXXXXXXX")
+		}
+		out = append(out, normalizedACLEntry{Principal: principal, Type: entryType, Mask: mask})
+	}
+	return out, nil
+}
+
+var octalModePattern = regexp.MustCompile(`^[0-7]{3,4}$`)
+
+// normalizeWindowsMode parses an octal mode and projects it onto the Windows
+// read-only attribute. Windows has no POSIX owner/group/other bits: a mode
+// without any write bit (0222) becomes read-only, and a mode with at least one
+// write bit clears read-only. The remaining bits are not represented and are
+// documented as a lossy projection; ACLs are the authoritative model.
+func normalizeWindowsMode(mode string) (readOnly bool, canonical string, e *errs.Error) {
+	mode = strings.TrimSpace(mode)
+	if !octalModePattern.MatchString(mode) {
+		return false, "", invalidArg("mode must be a 3 or 4 digit octal permission string without special bits")
+	}
+	v, err := strconv.ParseUint(mode, 8, 32)
+	if err != nil || v > 0o777 {
+		return false, "", invalidArg("mode must be a 3 or 4 digit octal permission string without special bits")
+	}
+	canonical = fmt.Sprintf("%04o", v)
+	return v&0o222 == 0, canonical, nil
+}
+
+// TRUSTEE_W and EXPLICIT_ACCESS_W layouts (64-bit ABI, verified by tests).
+type trusteeW struct {
+	MultipleTrustee          unsafe.Pointer
+	MultipleTrusteeOperation uint32
+	TrusteeForm              uint32
+	TrusteeType              uint32
+	Name                     unsafe.Pointer
+}
+
+type explicitAccessW struct {
+	AccessPermissions uint32
+	AccessMode        uint32
+	Inheritance       uint32
+	Trustee           trusteeW
+}
+
+const (
+	trusteeFormSID     = 0 // TRUSTEE_IS_SID
+	trusteeTypeUnknown = 0 // TRUSTEE_IS_UNKNOWN
+	accessModeGrant    = 1 // GRANT_ACCESS
+	accessModeDeny     = 3 // DENY_ACCESS
+	aclInheritanceNone = 0 // NO_INHERITANCE
+	aceFlagInherited   = 0x10
+	aceTypeAllowed     = 0
+	aceTypeDenied      = 1
+)

@@ -186,6 +186,8 @@ func (a *Adapter) Capabilities(ctx context.Context) (contract.CapabilityReport, 
 		contract.CapFilesystemList, contract.CapFilesystemStat, contract.CapFilesystemRead,
 		contract.CapFilesystemWrite, contract.CapFilesystemMkdir, contract.CapFilesystemDelete,
 		contract.CapFilesystemRename,
+		contract.CapFilesystemPermissionsRead, contract.CapFilesystemPermissionsWrite,
+		contract.CapFilesystemACLRead, contract.CapFilesystemACLWrite,
 		contract.CapProcessList, contract.CapProcessSignal,
 		contract.CapNetworkInterfaces, contract.CapNetworkRoutes,
 	} {

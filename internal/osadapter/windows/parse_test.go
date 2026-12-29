@@ -544,3 +544,195 @@ func TestSchtasksCreateArgs(t *testing.T) {
 		t.Fatalf("delete args = %v", deleteArgs)
 	}
 }
+
+func TestAccessMaskTokenMapping(t *testing.T) {
+	cases := []struct {
+		mask  uint32
+		token string
+	}{
+		{0, "N"},
+		{accessMaskFileFull, "F"},
+		{accessMaskFileModify, "M"},
+		{accessMaskFileReadExecute, "RX"},
+		{accessMaskFileRead, "R"},
+		{accessMaskFileWrite, "W"},
+		{accessMaskFileDelete, "D"},
+		{accessMaskFileReadData | accessMaskFileWriteData, "RD,WD"},
+		{accessMaskDelete | accessMaskReadControl, "DE,RC"},
+		{accessMaskGenericAll, "GA"},
+		{accessMaskFileReadData | 0x00000200, "0x00000201"},
+	}
+	for _, tc := range cases {
+		got := accessMaskToTokens(tc.mask)
+		if got != tc.token {
+			t.Errorf("accessMaskToTokens(%#x) = %q, want %q", tc.mask, got, tc.token)
+		}
+		mask, ok := tokensToAccessMask(got)
+		if !ok || mask != tc.mask {
+			t.Errorf("round trip %q -> %#x, %v; want %#x", got, mask, ok, tc.mask)
+		}
+	}
+	valid := map[string]uint32{
+		"f":               accessMaskFileFull,
+		"m":               accessMaskFileModify,
+		"rx":              accessMaskFileReadExecute,
+		"r":               accessMaskFileRead,
+		"w":               accessMaskFileWrite,
+		"d":               accessMaskFileDelete,
+		"n":               0,
+		"RD, WD":          accessMaskFileReadData | accessMaskFileWriteData,
+		"wdac,wo,rc,de,s": accessMaskWriteDAC | accessMaskWriteOwner | accessMaskReadControl | accessMaskDelete | accessMaskSynchronize,
+		"0x00120089":      accessMaskFileRead,
+		" 0X1 ":           1,
+		"ga, gr, gw, ge":  accessMaskGenericAll | accessMaskGenericRead | accessMaskGenericWrite | accessMaskGenericExecute,
+		"as":              accessMaskSystemSecurity,
+	}
+	for text, want := range valid {
+		got, ok := tokensToAccessMask(text)
+		if !ok || got != want {
+			t.Errorf("tokensToAccessMask(%q) = %#x, %v; want %#x", text, got, ok, want)
+		}
+	}
+	invalid := []string{"", " ", "ZZ", "F,N", "N,R", "F,", ",F", "0x", "0x100000000", "0xZZ", "RD WD", "(F)", "MAXIMUM"}
+	for _, text := range invalid {
+		if mask, ok := tokensToAccessMask(text); ok {
+			t.Errorf("tokensToAccessMask(%q) = %#x, true; want rejection", text, mask)
+		}
+	}
+}
+
+func TestParseACE(t *testing.T) {
+	sid := make([]byte, 12)
+	buf := make([]byte, 20)
+	buf[0] = aceTypeAllowed
+	buf[1] = 0x12 // CONTAINER_INHERIT_ACE | INHERITED_ACE
+	binary.LittleEndian.PutUint16(buf[2:4], uint16(len(buf)))
+	binary.LittleEndian.PutUint32(buf[4:8], accessMaskFileRead)
+	copy(buf[8:], sid)
+	aceType, flags, mask, gotSID, ok := parseACE(buf)
+	if !ok || aceType != aceTypeAllowed || flags != 0x12 || mask != accessMaskFileRead || len(gotSID) != len(sid) {
+		t.Fatalf("parseACE = %d %#x %#x len=%d ok=%v", aceType, flags, mask, len(gotSID), ok)
+	}
+	// Truncated, too-short and mismatched-size ACEs are rejected.
+	if _, _, _, _, ok := parseACE(buf[:7]); ok {
+		t.Error("short ACE accepted")
+	}
+	bad := append([]byte(nil), buf...)
+	binary.LittleEndian.PutUint16(bad[2:4], uint16(len(bad)+4))
+	if _, _, _, _, ok := parseACE(bad); ok {
+		t.Error("ACE with oversized length accepted")
+	}
+	bad = append([]byte(nil), buf...)
+	binary.LittleEndian.PutUint16(bad[2:4], 8)
+	if _, _, _, _, ok := parseACE(bad[:8]); ok {
+		t.Error("ACE without a full SID accepted")
+	}
+}
+
+func TestValidateACLEntries(t *testing.T) {
+	entries, e := validateACLEntries([]contract.ACLEntry{
+		{Principal: "Administrator", Type: "allow", Permissions: "F"},
+		{Principal: "S-1-5-32-544", Type: "DENY", Permissions: "RD,WD"},
+		{Principal: "DOMAIN\\user", Type: "allow", Permissions: "0x00120089"},
+	})
+	if e != nil {
+		t.Fatalf("validate: %v", e)
+	}
+	if len(entries) != 3 || entries[0].Mask != accessMaskFileFull ||
+		entries[1].Type != "deny" || entries[1].Mask != 3 ||
+		entries[2].Mask != accessMaskFileRead {
+		t.Fatalf("entries = %+v", entries)
+	}
+	// The Inherited flag is advisory on write and is accepted (ignored).
+	if out, e := validateACLEntries([]contract.ACLEntry{{Principal: "Admin", Type: "allow", Permissions: "F", Inherited: true}}); e != nil || len(out) != 1 {
+		t.Fatalf("inherited advisory entry = %+v, %v", out, e)
+	}
+	// An empty list is a valid replacement (writes an empty DACL).
+	if out, e := validateACLEntries(nil); e != nil || len(out) != 0 {
+		t.Fatalf("empty list = %+v, %v", out, e)
+	}
+	bad := [][]contract.ACLEntry{
+		{{Principal: "", Type: "allow", Permissions: "F"}},
+		{{Principal: "bad\x00name", Type: "allow", Permissions: "F"}},
+		{{Principal: "bad\"name", Type: "allow", Permissions: "F"}},
+		{{Principal: "Admin", Type: "audit", Permissions: "F"}},
+		{{Principal: "Admin", Type: "", Permissions: "F"}},
+		{{Principal: "Admin", Type: "allow", Permissions: "ZZ"}},
+	}
+	for i, in := range bad {
+		if _, e := validateACLEntries(in); e == nil || e.Code != errs.InvalidArgument {
+			t.Errorf("bad entries %d = %v", i, e)
+		}
+	}
+	tooMany := make([]contract.ACLEntry, maxACLEntries+1)
+	for i := range tooMany {
+		tooMany[i] = contract.ACLEntry{Principal: "Admin", Type: "allow", Permissions: "F"}
+	}
+	if _, e := validateACLEntries(tooMany); e == nil || e.Code != errs.InvalidArgument {
+		t.Errorf("too many entries = %v", e)
+	}
+}
+
+func TestNormalizeWindowsMode(t *testing.T) {
+	cases := []struct {
+		in       string
+		readOnly bool
+		canon    string
+	}{
+		{"0444", true, "0444"},
+		{"444", true, "0444"},
+		{"0666", false, "0666"},
+		{"0644", false, "0644"},
+		{"0640", false, "0640"},
+		{"0600", false, "0600"},
+		{"0555", true, "0555"},
+		{"0755", false, "0755"},
+		{"0000", true, "0000"},
+	}
+	for _, tc := range cases {
+		ro, canon, e := normalizeWindowsMode(tc.in)
+		if e != nil {
+			t.Errorf("%q: %v", tc.in, e)
+			continue
+		}
+		if ro != tc.readOnly || canon != tc.canon {
+			t.Errorf("normalizeWindowsMode(%q) = %v, %q", tc.in, ro, canon)
+		}
+	}
+	for _, in := range []string{"", "abc", "0888", "4755", "64", "00644", "-644", "0o644"} {
+		if _, _, e := normalizeWindowsMode(in); e == nil || e.Code != errs.InvalidArgument {
+			t.Errorf("invalid mode %q = %v", in, e)
+		}
+	}
+}
+
+func TestValidatePrincipal(t *testing.T) {
+	for _, p := range []string{"Administrator", "DOMAIN\\user", "S-1-5-32-544", "NT AUTHORITY\\SYSTEM", "user@example.com"} {
+		if e := validatePrincipal(p); e != nil {
+			t.Errorf("principal %q rejected: %v", p, e)
+		}
+	}
+	for _, p := range []string{"", " Admin", "Admin ", "bad\nname", "bad\x00name", "bad\"name", strings.Repeat("a", 257)} {
+		if e := validatePrincipal(p); e == nil {
+			t.Errorf("principal %q accepted", p)
+		}
+	}
+}
+
+func TestPermissionStructLayouts(t *testing.T) {
+	if got := int(unsafe.Sizeof(aceHeader{})); got != 4 {
+		t.Fatalf("ACE_HEADER size = %d, want 4", got)
+	}
+	if got := int(unsafe.Sizeof(trusteeW{})); got != 32 {
+		t.Fatalf("TRUSTEE_W size = %d, want 32", got)
+	}
+	if got := int(unsafe.Offsetof(trusteeW{}.Name)); got != 24 {
+		t.Fatalf("TRUSTEE_W.Name offset = %d, want 24", got)
+	}
+	if got := int(unsafe.Sizeof(explicitAccessW{})); got != 48 {
+		t.Fatalf("EXPLICIT_ACCESS_W size = %d, want 48", got)
+	}
+	if got := int(unsafe.Offsetof(explicitAccessW{}.Trustee)); got != 16 {
+		t.Fatalf("EXPLICIT_ACCESS_W.Trustee offset = %d, want 16", got)
+	}
+}

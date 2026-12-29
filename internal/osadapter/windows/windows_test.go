@@ -43,6 +43,14 @@ func TestWindowsAdapterIdentityAndCapabilities(t *testing.T) {
 	if !rep.Capabilities[contract.CapServiceList].Supported {
 		t.Error("service.list should be supported")
 	}
+	for _, key := range []string{
+		contract.CapFilesystemPermissionsRead, contract.CapFilesystemPermissionsWrite,
+		contract.CapFilesystemACLRead, contract.CapFilesystemACLWrite,
+	} {
+		if c := rep.Capabilities[key]; !c.Supported || c.Reason != "" {
+			t.Errorf("capability %s = %+v, want supported without reason", key, c)
+		}
+	}
 }
 
 func TestWindowsProcessSignalValidation(t *testing.T) {

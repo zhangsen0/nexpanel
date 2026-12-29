@@ -81,6 +81,28 @@ type FileEntry struct {
 	Target    string    `json:"symlink_target,omitempty"`
 }
 
+// FilePermissions is the portable permission view of a filesystem object.
+// Mode uses octal text (for example "0644"); Owner and Group are account
+// names or numeric IDs. On Windows the ACL is the authoritative permission
+// model and Mode is a best-effort read-only projection.
+type FilePermissions struct {
+	Mode  string `json:"mode,omitempty"`
+	Owner string `json:"owner,omitempty"`
+	Group string `json:"group,omitempty"`
+}
+
+// ACLEntry is one access-control entry. Principal uses the platform's native
+// principal notation (Linux "u:name"/"g:name"/"m"/"o"/"u"/"g"; Windows account
+// name or SID). Permissions is platform ACL permission text (Linux "rwx" and
+// Windows icacls-style tokens such as "F", "M", "RX"). Type is "allow" or
+// "deny" (Linux has no deny entries). Inherited is true for inherited ACEs.
+type ACLEntry struct {
+	Principal   string `json:"principal"`
+	Type        string `json:"type,omitempty"`
+	Permissions string `json:"permissions"`
+	Inherited   bool   `json:"inherited,omitempty"`
+}
+
 type ProcessFilter struct {
 	Query string `json:"query,omitempty"`
 	Limit int    `json:"limit,omitempty"`
@@ -190,6 +212,10 @@ type Adapter interface {
 	FilesystemMkdir(ctx context.Context, path string, mode os.FileMode) *errs.Error
 	FilesystemDelete(ctx context.Context, path string, recursive bool) *errs.Error
 	FilesystemRename(ctx context.Context, oldPath, newPath string) *errs.Error
+	FilesystemPermissions(ctx context.Context, path string) (FilePermissions, *errs.Error)
+	FilesystemSetPermissions(ctx context.Context, path string, perms FilePermissions) *errs.Error
+	FilesystemACLRead(ctx context.Context, path string) ([]ACLEntry, *errs.Error)
+	FilesystemACLWrite(ctx context.Context, path string, entries []ACLEntry) *errs.Error
 
 	ProcessList(ctx context.Context, filter ProcessFilter) ([]ProcessInfo, *errs.Error)
 	ProcessSignal(ctx context.Context, pid int, signal string) *errs.Error

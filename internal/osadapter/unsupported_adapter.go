@@ -81,6 +81,22 @@ func (a unsupportedAdapter) FilesystemRename(ctx context.Context, oldPath, newPa
 	return a.unsupported(contract.CapFilesystemRename)
 }
 
+func (a unsupportedAdapter) FilesystemPermissions(ctx context.Context, path string) (FilePermissions, *errs.Error) {
+	return FilePermissions{}, a.unsupported(contract.CapFilesystemPermissionsRead)
+}
+
+func (a unsupportedAdapter) FilesystemSetPermissions(ctx context.Context, path string, perms FilePermissions) *errs.Error {
+	return a.unsupported(contract.CapFilesystemPermissionsWrite)
+}
+
+func (a unsupportedAdapter) FilesystemACLRead(ctx context.Context, path string) ([]ACLEntry, *errs.Error) {
+	return nil, a.unsupported(contract.CapFilesystemACLRead)
+}
+
+func (a unsupportedAdapter) FilesystemACLWrite(ctx context.Context, path string, entries []ACLEntry) *errs.Error {
+	return a.unsupported(contract.CapFilesystemACLWrite)
+}
+
 func (a unsupportedAdapter) ProcessList(ctx context.Context, filter ProcessFilter) ([]ProcessInfo, *errs.Error) {
 	return nil, a.unsupported(contract.CapProcessList)
 }

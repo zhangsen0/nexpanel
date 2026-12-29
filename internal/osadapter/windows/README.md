@@ -50,7 +50,10 @@ reason `not available on windows`.
 | `system.identity` | registry `CurrentVersion` + `GetTokenInformation(TokenElevation)` | Version/kernel are `major.minor.build`; `IsAdmin` means the current token is elevated, not merely a member of Administrators. |
 | `system.metrics` | `GetSystemTimes`, `GlobalMemoryStatusEx`, `GetTickCount64`, `GetIfTable`, Toolhelp | CPU percent is the lifetime delta between consecutive calls (first call is 0). Windows has no load average, so `load1/5/15` are always 0. Network counters are the 32-bit MIB_IFROW totals and can wrap at 4 GiB. |
 | `system.disks` | `GetLogicalDriveStringsW`, `GetDriveTypeW`, `GetDiskFreeSpaceExW`, `GetVolumeInformationW` | Fixed and removable drives only; not-ready media/network drives are skipped. |
-| `filesystem.*` | Go `os` | Existing implementation kept: paths cleaned, relative paths rooted at `DataDir`, atomic writes, symlink write refusal, delete guarded against volume roots, reads capped at 4 MiB. Windows ACLs are not mapped to POSIX modes/owner/group. |
+| `filesystem.*` | Go `os` | Existing implementation kept: paths cleaned, relative paths rooted at `DataDir`, atomic writes, symlink write refusal, delete guarded against volume roots, reads capped at 4 MiB. |
+| `filesystem.permissions.read` | `GetNamedSecurityInfoW` + `LookupAccountSidW` | Owner/Group are account names (SID string fallback). Mode is only a read-only projection of the Windows read-only attribute. |
+| `filesystem.permissions.write` | `SetNamedSecurityInfoW` (owner/group) + file attributes | Partial update. Mode toggles only the read-only attribute; Owner/Group can be changed with sufficient privilege. Does not touch the DACL. |
+| `filesystem.acl.read` / `.write` | `GetNamedSecurityInfoW`, `GetAclInformation`, `GetAce`, `SetEntriesInAclW`, `SetNamedSecurityInfoW` | Basic allow/deny DACL entries only. Write replaces the DACL and protects it from inheritance. See below. |
 | `process.list` | Toolhelp snapshot, `GetProcessTimes`, `GetProcessMemoryInfo`, token owner lookup, `NtQueryInformationProcess(ProcessCommandLineInformation)` | Best effort per process: protected processes report zeros/empty user or command and fall back to the image path. State is always `running`. |
 | `process.signal` | `TerminateProcess` | Only `KILL` and `TERM` (optionally prefixed with `SIG`); both terminate. Other signals return `UNSUPPORTED`. PIDs 0-4 are protected. |
 | `service.list` / `service.control` / `service.sc` | Service Control Manager (`advapi32`, no `sc.exe`) | Locale-independent `EnumServicesStatusExW`. Control actions: `start`, `stop`, `restart`, `reload` (sends `SERVICE_CONTROL_PARAMCHANGE`; a service that does not accept it returns `UNSUPPORTED`). Mutations require an elevated process. Name grammar is allowlisted. |
@@ -67,6 +70,121 @@ the current token is not elevated; operations that need administrator rights
 return `PERMISSION_DENIED` instead. `network.apply`, firewall and scheduler
 capabilities depend on `netsh.exe` / `schtasks.exe` being present and report
 the missing tool in `reason`.
+
+## File permissions and ACLs
+
+Windows ACLs are the authoritative access-control model. The POSIX-looking
+`Mode` string is **not** a permission grant and is never derived from the
+DACL; it is the same read-only projection that `os.Stat` gives on Windows
+(`0444`/`0666` for files, `0555`/`0777` for directories, based on the
+read-only file attribute and directory bit). `FileEntry.Mode` and `FilesystemStat` keep using the Go `os.FileMode` projection as before.
+
+### FilesystemPermissions
+
+`FilesystemPermissions(ctx, path)` reads the owner and primary group SIDs
+with `GetNamedSecurityInfoW`, resolving each with `LookupAccountSidW`. If
+account lookup fails (deleted/unknown SID) the SID string is returned.
+`Mode` comes from `os.Lstat` of the path, so a final symlink is reported as
+the link itself for that field; the Win32 security calls may follow a reparse
+point. Missing paths return `NOT_FOUND`, unreadable/denied paths are mapped to
+`PERMISSION_DENIED`, and all other native failures become
+`OS_OPERATION_FAILED` with a numeric native code.
+
+### FilesystemSetPermissions
+
+`FilesystemSetPermissions(ctx, path, perms)` is a partial update: empty
+`Mode`, `Owner` or `Group` fields are left unchanged, and all three empty is
+`INVALID_ARGUMENT`.
+
+* **Mode** accepts a 3- or 4-digit octal string without special bits
+  (`0000`..`0777`). Windows has no Unix owner/group/other or execute bits, so
+  the mapping is deliberately lossy and documented: if the requested mode has
+  no write bit (`0222` set anywhere) the adapter sets the read-only file
+  attribute; if any write bit is set it clears that attribute. Group/other and
+  execute bits are not represented. Use `FilesystemACLWrite` for actual
+  access control. Invalid octal or special-bit modes return
+  `INVALID_ARGUMENT`.
+* **Owner / Group** accept an account name (optionally `DOMAIN\name`) or a
+  SID string and are applied with `SetNamedSecurityInfoW`. Changing ownership
+  requires `WRITE_OWNER` or `SeTakeOwnershipPrivilege`/`SeRestorePrivilege`;
+  the adapter does **not** pretend: a privileged failure is
+  `PERMISSION_DENIED`. A value equal to the current owner/group is a no-op.
+  Unknown accounts/SIDs return `INVALID_ARGUMENT`.
+* A final symlink is refused with `PERMISSION_DENIED` for all mutations.
+* This method never modifies ACL entries.
+
+Because read-only attribute + ownership changes are real, representable
+operations, `filesystem.permissions.write` is reported supported. Requested
+POSIX modes beyond the read-only bit are not silently claimed to be applied:
+the projection above is the only semantics and is part of the contract
+documentation.
+
+### FilesystemACLRead
+
+`FilesystemACLRead` returns the file's basic DACL (allow/deny ACEs) in DACL
+order:
+
+* `Principal` is the account name from `LookupAccountSidW`, or the SID string
+  when lookup fails;
+* `Type` is `allow` or `deny`;
+* `Inherited` reflects `INHERITED_ACE`;
+* `Permissions` is a documented ACCESS_MASK rendering: a simple icacls-style
+  token (`F` full, `M` modify, `RX` read+execute, `R` read, `W` write, `D`
+  delete, `N` no access), a comma-separated list of specific tokens (`DE`,
+  `RC`, `WDAC`, `WO`, `S`, `AS`, `RD`, `WD`, `AD`, `REA`, `WEA`, `X`, `DC`,
+  `RA`, `WA`, `GA`, `GR`, `GW`, `GE`) in that fixed order, or `0xXXXXXXXX`
+  (raw ACCESS_MASK) if any other bit is present. The parser accepts all of
+  these forms case-insensitively.
+
+Only basic `ACCESS_ALLOWED_ACE` and `ACCESS_DENIED_ACE` entries are returned;
+object ACEs (with GUIDs), callback ACEs, audit ACEs and mandatory-label ACEs
+are skipped and this is documented. A NULL DACL (unrestricted) is represented
+as `{"principal":"S-1-1-0","type":"allow","permissions":"F"}`; an empty DACL
+returns an empty slice. No SACL/audit information is exposed.
+
+### FilesystemACLWrite
+
+`FilesystemACLWrite(ctx, path, entries)` replaces the object's DACL:
+
+1. Every entry is validated before any native call: at most 256 entries;
+   `Principal` non-empty, ≤256 bytes, trimmed, no control characters and no
+   quotes; `Type` exactly `allow` or `deny`; `Permissions` accepted by the
+   token/hex parser above. `Inherited` is advisory on write and is ignored
+   (Windows computes inheritance, so all supplied entries become explicit).
+2. Every principal is resolved to a SID (account name or SID string) before
+   any change, so an unknown account/SID fails with `INVALID_ARGUMENT` and
+   leaves the DACL untouched.
+3. `SetEntriesInAclW` builds an explicit ACL with `GRANT_ACCESS` /
+   `DENY_ACCESS`, `NO_INHERITANCE` and SID trustees; `SetNamedSecurityInfoW`
+   installs it with `DACL_SECURITY_INFORMATION |
+   PROTECTED_DACL_SECURITY_INFORMATION`.
+
+Explicit semantics: supplied entries appear in the supplied order (place deny
+entries before allow entries), have no `OI`/`CI`/`IO` inheritance flags, and
+the parent's inheritable ACEs are not merged because the DACL is protected.
+Windows may merge duplicate explicit entries for the same trustee. An empty
+list writes a valid empty DACL (deny all; the owner can still restore it via
+`WRITE_DAC`). A final symlink is refused. The operation needs `WRITE_DAC`
+(owner or administrator); insufficient rights return `PERMISSION_DENIED`.
+There is no best-effort rollback: `SetEntriesInAclW` builds the ACL before
+`SetNamedSecurityInfoW` swaps it in, so a build failure changes nothing and a
+failed install leaves the previous DACL.
+
+### Capability truth values and limitations
+
+On Windows the security APIs are part of advapi32/ntdll, so all four keys are
+reported supported: `filesystem.permissions.read`, `filesystem.permissions.write`,
+`filesystem.acl.read`, `filesystem.acl.write`. Whether a *particular* write
+succeeds still depends on the caller's privileges (read-only/owner changes and
+DACL replacement) and is reported per call with `PERMISSION_DENIED` rather
+than by hiding the capability.
+
+Limitations: no inheritance flags (`OI`/`CI`/`IO`/`NP`) are representable in
+`ACLEntry`, so write uses explicit non-inheriting ACEs and read only exposes
+the boolean `Inherited`; object ACEs are skipped; SACL/audit is not exposed;
+Mode is a lossy read-only projection and does not map POSIX bits. As with the
+other filesystem methods, ACLs on symlink paths are resolved by the Win32
+security APIs and ACL mutation refuses a final symlink.
 
 ## Network apply / confirm / rollback
 
@@ -192,7 +310,7 @@ before opening a handle; `service.control` validates the action name.
   the host. Win32 integrations (SCM, IP Helper, firewall state, netsh syntax)
   still need target Windows Server integration testing per architecture
   section 17.5.
-* No Windows ACL mapping; filesystem owner/group stay empty.
+* Filesystem list/stat entries still leave FileEntry.Owner/Group empty (ACLs are exposed through the dedicated permission/ACL methods, not mapped into POSIX modes).
 * No load average; disk/network counters are 32-bit; process state is always
   `running`; graceful termination does not exist for `TERM`.
 * `net.Interfaces` names must match the adapter FriendlyName for network

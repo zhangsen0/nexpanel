@@ -2,7 +2,9 @@ package capability
 
 import (
 	"context"
+	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/zhangsen0/nexpanel/internal/errs"
@@ -298,7 +300,12 @@ func TestBrokerAuthorization(t *testing.T) {
 		t.Fatalf("unknown capability = %v, want CAPABILITY_DENIED", e)
 	}
 
-	newCaps := []string{"system.disk.read", "system.scheduler.read", "system.scheduler.apply", "system.network.apply", "system.firewall.apply"}
+	newCaps := []string{
+		"system.disk.read", "system.scheduler.read", "system.scheduler.apply",
+		"system.network.apply", "system.firewall.apply",
+		"filesystem.permissions.read", "filesystem.permissions.write",
+		"filesystem.acl.read", "filesystem.acl.write",
+	}
 	for _, capability := range newCaps {
 		// Declared by the plugin but not approved by an administrator.
 		if _, e := b.Invoke(ctx, brokerContext([]string{capability}, nil), capability, "", nil); e == nil || e.Code != errs.CapabilityDenied {
@@ -332,8 +339,162 @@ func TestBrokerAuthorization(t *testing.T) {
 	}
 }
 
+func TestBrokerFilesystemPermissionsAndACL(t *testing.T) {
+	a := mock.New(mock.Options{Profile: "linux-debian"})
+	t.Cleanup(func() { _ = a.Close() })
+	setup := context.Background()
+	if e := a.FilesystemMkdir(setup, "/etc", 0o755); e != nil {
+		t.Fatalf("mock mkdir: %v", e)
+	}
+	if e := a.FilesystemWrite(setup, "/etc/app.conf", strings.NewReader("hello\n"), 0o640); e != nil {
+		t.Fatalf("mock write: %v", e)
+	}
+	b := &Broker{
+		Adapter:   a,
+		FileRoots: map[string][]string{"test.plugin": {a.DataDir()}},
+	}
+	ctx := context.Background()
+	filePath := filepath.Join(a.DataDir(), "etc", "app.conf")
+
+	// Permissions read (explicit operation and default empty operation).
+	scPermRead := authorized("filesystem.permissions.read")
+	res, e := b.Invoke(ctx, scPermRead, "filesystem.permissions.read", "read", map[string]any{"path": filePath})
+	if e != nil {
+		t.Fatalf("permissions read: %v", e)
+	}
+	perms, ok := res.(osadapter.FilePermissions)
+	if !ok || perms.Mode != "0640" || perms.Owner != "root" || perms.Group != "root" {
+		t.Fatalf("permissions read = %#v, want 0640 root:root", res)
+	}
+	if _, e := b.Invoke(ctx, scPermRead, "filesystem.permissions.read", "", map[string]any{"path": filePath}); e != nil {
+		t.Fatalf("permissions read default operation: %v", e)
+	}
+
+	// Permissions write and read-back.
+	scPermWrite := authorized("filesystem.permissions.write")
+	res, e = b.Invoke(ctx, scPermWrite, "filesystem.permissions.write", "write", map[string]any{
+		"path": filePath, "mode": "0600", "owner": "app", "group": "www-data",
+	})
+	if e != nil {
+		t.Fatalf("permissions write: %v", e)
+	}
+	if out, ok := res.(map[string]any); !ok || out["ok"] != true {
+		t.Fatalf("permissions write result = %#v, want {ok:true}", res)
+	}
+	res, e = b.Invoke(ctx, scPermRead, "filesystem.permissions.read", "read", map[string]any{"path": filePath})
+	perms, ok = res.(osadapter.FilePermissions)
+	if e != nil || !ok || perms.Mode != "0600" || perms.Owner != "app" || perms.Group != "www-data" {
+		t.Fatalf("permissions after write = %#v, err=%v", res, e)
+	}
+	// Partial update keeps the other fields.
+	if _, e := b.Invoke(ctx, scPermWrite, "filesystem.permissions.write", "write", map[string]any{
+		"path": filePath, "mode": "644",
+	}); e != nil {
+		t.Fatalf("partial permissions write: %v", e)
+	}
+	res, _ = b.Invoke(ctx, scPermRead, "filesystem.permissions.read", "", map[string]any{"path": filePath})
+	perms, _ = res.(osadapter.FilePermissions)
+	if perms.Mode != "0644" || perms.Owner != "app" || perms.Group != "www-data" {
+		t.Fatalf("partial permissions result = %+v", perms)
+	}
+
+	// Invalid permission arguments and operations.
+	if _, e := b.Invoke(ctx, scPermWrite, "filesystem.permissions.write", "write", map[string]any{"path": filePath}); e == nil || e.Code != errs.InvalidArgument {
+		t.Errorf("all-empty permissions fields = %v, want INVALID_ARGUMENT", e)
+	}
+	if _, e := b.Invoke(ctx, scPermWrite, "filesystem.permissions.write", "write", map[string]any{"mode": "0600"}); e == nil || e.Code != errs.InvalidArgument {
+		t.Errorf("missing permissions path = %v, want INVALID_ARGUMENT", e)
+	}
+	if _, e := b.Invoke(ctx, scPermRead, "filesystem.permissions.read", "read", map[string]any{}); e == nil || e.Code != errs.InvalidArgument {
+		t.Errorf("missing permissions read path = %v, want INVALID_ARGUMENT", e)
+	}
+	if _, e := b.Invoke(ctx, scPermWrite, "filesystem.permissions.write", "write", map[string]any{"path": filePath, "mode": "999"}); e == nil || e.Code != errs.InvalidArgument {
+		t.Errorf("invalid permissions mode = %v, want INVALID_ARGUMENT", e)
+	}
+	if _, e := b.Invoke(ctx, scPermWrite, "filesystem.permissions.write", "bogus", map[string]any{"path": filePath, "mode": "0600"}); e == nil || e.Code != errs.InvalidArgument {
+		t.Errorf("invalid permissions write operation = %v, want INVALID_ARGUMENT", e)
+	}
+	if _, e := b.Invoke(ctx, scPermRead, "filesystem.permissions.read", "bogus", map[string]any{"path": filePath}); e == nil || e.Code != errs.InvalidArgument {
+		t.Errorf("invalid permissions read operation = %v, want INVALID_ARGUMENT", e)
+	}
+
+	// ACL round-trip.
+	scACLRead := authorized("filesystem.acl.read")
+	scACLWrite := authorized("filesystem.acl.write")
+	res, e = b.Invoke(ctx, scACLRead, "filesystem.acl.read", "read", map[string]any{"path": filePath})
+	if e != nil {
+		t.Fatalf("acl read: %v", e)
+	}
+	initial, ok := res.([]osadapter.ACLEntry)
+	if !ok || len(initial) != 3 {
+		t.Fatalf("default acl = %#v, want 3 entries", res)
+	}
+	entries := []map[string]any{
+		{"principal": "u:alice", "type": "allow", "permissions": "rwx"},
+		{"principal": "g:devs", "type": "allow", "permissions": "r-x"},
+		{"principal": "m", "type": "allow", "permissions": "rwx"},
+	}
+	res, e = b.Invoke(ctx, scACLWrite, "filesystem.acl.write", "write", map[string]any{
+		"path": filePath, "entries": entries,
+	})
+	if e != nil {
+		t.Fatalf("acl write: %v", e)
+	}
+	if out, ok := res.(map[string]any); !ok || out["ok"] != true {
+		t.Fatalf("acl write result = %#v, want {ok:true}", res)
+	}
+	res, e = b.Invoke(ctx, scACLRead, "filesystem.acl.read", "", map[string]any{"path": filePath})
+	if e != nil {
+		t.Fatalf("acl read default operation: %v", e)
+	}
+	got, ok := res.([]osadapter.ACLEntry)
+	if !ok || len(got) != len(entries) {
+		t.Fatalf("acl after write = %#v, want %d entries", res, len(entries))
+	}
+	for i, want := range entries {
+		if got[i].Principal != want["principal"] || got[i].Type != want["type"] || got[i].Permissions != want["permissions"] {
+			t.Fatalf("acl entry %d = %+v, want %+v", i, got[i], want)
+		}
+	}
+
+	// Invalid ACL arguments and operations.
+	if _, e := b.Invoke(ctx, scACLWrite, "filesystem.acl.write", "write", map[string]any{"path": filePath}); e == nil || e.Code != errs.InvalidArgument {
+		t.Errorf("acl write missing entries = %v, want INVALID_ARGUMENT", e)
+	}
+	if _, e := b.Invoke(ctx, scACLWrite, "filesystem.acl.write", "write", map[string]any{"entries": entries}); e == nil || e.Code != errs.InvalidArgument {
+		t.Errorf("acl write missing path = %v, want INVALID_ARGUMENT", e)
+	}
+	if _, e := b.Invoke(ctx, scACLWrite, "filesystem.acl.write", "write", map[string]any{
+		"path": filePath,
+		"entries": []map[string]any{
+			{"principal": "u:alice", "type": "deny", "permissions": "rwx"},
+		},
+	}); e == nil || e.Code != errs.InvalidArgument {
+		t.Errorf("linux deny acl = %v, want INVALID_ARGUMENT", e)
+	}
+	if _, e := b.Invoke(ctx, scACLRead, "filesystem.acl.read", "bogus", map[string]any{"path": filePath}); e == nil || e.Code != errs.InvalidArgument {
+		t.Errorf("invalid acl read operation = %v, want INVALID_ARGUMENT", e)
+	}
+	if _, e := b.Invoke(ctx, scACLWrite, "filesystem.acl.write", "bogus", map[string]any{"path": filePath, "entries": entries}); e == nil || e.Code != errs.InvalidArgument {
+		t.Errorf("invalid acl write operation = %v, want INVALID_ARGUMENT", e)
+	}
+	if _, e := b.Invoke(ctx, scACLRead, "filesystem.acl.read", "read", map[string]any{}); e == nil || e.Code != errs.InvalidArgument {
+		t.Errorf("acl read missing path = %v, want INVALID_ARGUMENT", e)
+	}
+
+	// Filesystem root authorization is still required for read-only calls.
+	noRoots := &Broker{Adapter: a}
+	if _, e := noRoots.Invoke(ctx, scPermRead, "filesystem.permissions.read", "read", map[string]any{"path": filePath}); e == nil || e.Code != errs.CapabilityDenied {
+		t.Fatalf("permissions read without root = %v, want CAPABILITY_DENIED", e)
+	}
+}
+
 func TestRBACNewCapabilities(t *testing.T) {
-	for _, capability := range []string{"system.disk.read", "system.scheduler.read", "system.scheduler.apply"} {
+	for _, capability := range []string{
+		"system.disk.read", "system.scheduler.read", "system.scheduler.apply",
+		"filesystem.permissions.read", "filesystem.permissions.write",
+		"filesystem.acl.read", "filesystem.acl.write",
+	} {
 		if !rbac.IsKnown(capability) {
 			t.Errorf("RBAC does not know %s", capability)
 		}
@@ -350,12 +511,21 @@ func TestRBACNewCapabilities(t *testing.T) {
 	if !has("system.disk.read", readonly) || !has("system.scheduler.read", readonly) {
 		t.Errorf("readonly role should include disk and scheduler reads: %v", readonly)
 	}
+	if !has("filesystem.permissions.read", readonly) || !has("filesystem.acl.read", readonly) {
+		t.Errorf("readonly role should include permission and ACL reads: %v", readonly)
+	}
+	if has("filesystem.permissions.write", readonly) || has("filesystem.acl.write", readonly) {
+		t.Errorf("readonly role must not include permission or ACL writes: %v", readonly)
+	}
 	if has("system.scheduler.apply", readonly) {
 		t.Errorf("readonly role must not include scheduler apply: %v", readonly)
 	}
 	admin := rbac.RoleCapabilities(rbac.RoleAdmin)
 	if !has("system.scheduler.apply", admin) || !has("system.disk.read", admin) {
 		t.Errorf("admin role should include scheduler apply and disk read: %v", admin)
+	}
+	if !has("filesystem.permissions.write", admin) || !has("filesystem.acl.write", admin) {
+		t.Errorf("admin role should include permission and ACL writes: %v", admin)
 	}
 	owner := rbac.RoleCapabilities(rbac.RoleOwner)
 	for _, capability := range []string{"system.disk.read", "system.scheduler.read", "system.scheduler.apply"} {

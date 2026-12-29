@@ -8,6 +8,8 @@ Capabilities are detected at runtime and reported by
 |---|---|---|
 | identity, metrics, disks | yes (`/proc`, `/sys`, `statfs`) | yes (Win32 registry/kernel32/IP Helper) |
 | filesystem list/stat/read/write/mkdir/delete/rename | yes, symlink-safe, root-confined | yes via Go `os` package |
+| filesystem permissions read/write (mode/owner/group) | yes, POSIX mode/owner/group (`stat`/`chmod`/`chown`); owner/group changes require privilege | ACL is authoritative; `mode` is a best-effort projection, owner/group semantics are limited |
+| filesystem ACL read/write | `getfacl`/`setfacl` when installed; otherwise `UNSUPPORTED` | yes via Windows security APIs/ACL entries with account or SID, allow/deny and inherited flags |
 | process list/signal | yes (`/proc`, allowlisted signals) | yes (Toolhelp, terminate `KILL`/`TERM`) |
 | service list/control | systemd, OpenRC or SysV when installed | yes (Service Control Manager) |
 | network interfaces/routes | yes | yes (Win32 IP Helper) |
@@ -25,6 +27,13 @@ rollback deadline; the Host API exposes `confirm` and `rollback` operations
 under `system.network.apply` and `system.firewall.apply`. Windows persists
 pending transaction state under its data directory. Unknown or expired
 operation IDs return `NOT_FOUND`.
+
+File permission and ACL writes are high-risk operations exposed as
+`filesystem.permissions.write` and `filesystem.acl.write`; they require
+explicit confirmation and remain subject to the administrator-approved
+filesystem roots. Linux ACL support depends on `getfacl`/`setfacl` and is
+reported unsupported when those tools are absent. Windows ACLs are
+authoritative and `mode` is a best-effort projection.
 
 Command execution never uses a shell. Argument vectors, minimal environment,
 timeouts, bounded output and allowlisted tool directories are enforced in the

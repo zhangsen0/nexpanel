@@ -54,6 +54,10 @@ Declaring a capability in plugin.json is a request, not a grant. Installation re
 | `filesystem.mkdir` | medium | false | linux/amd64, linux/arm64, windows/amd64 | `mkdir` |
 | `filesystem.delete` | high | true | linux/amd64, linux/arm64, windows/amd64 | `delete` |
 | `filesystem.rename` | medium | false | linux/amd64, linux/arm64, windows/amd64 | `rename` |
+| `filesystem.permissions.read` | low | false | linux/amd64, linux/arm64, windows/amd64 | `read` |
+| `filesystem.permissions.write` | high | true | linux/amd64, linux/arm64, windows/amd64 | `write` |
+| `filesystem.acl.read` | low | false | linux/amd64, linux/arm64, windows/amd64 | `read` |
+| `filesystem.acl.write` | high | true | linux/amd64, linux/arm64, windows/amd64 | `write` |
 | `tasks.read` | low | false | linux/amd64, linux/arm64, windows/amd64 | `list` `get` `logs` |
 | `tasks.cancel` | medium | false | linux/amd64, linux/arm64, windows/amd64 | `cancel` |
 | `logs.read` | low | false | linux/amd64, linux/arm64, windows/amd64 | `list` `read` |
@@ -598,6 +602,117 @@ Example:
 
 ```text
 panel.core.invoke("filesystem.rename", "rename", {"old_path": "/tmp/a.txt", "new_path": "/tmp/b.txt"})
+```
+
+### `filesystem.permissions.read`
+
+Read file permissions
+
+Read the portable mode, owner and group of a path under an approved root.
+
+- Risk: **low**
+- Requires confirmation: `false`
+- Platforms: `linux/amd64`, `linux/arm64`, `windows/amd64`
+
+Operations:
+
+- `read` — Return the mode, owner and group of a path.
+  - Example args: `{
+            "path": "/etc/hostname"
+          }`
+  - Errors: `CAPABILITY_DENIED`, `INVALID_ARGUMENT`, `NOT_FOUND`, `UNSUPPORTED`, `OS_OPERATION_FAILED`
+
+Example:
+
+```text
+panel.core.invoke("filesystem.permissions.read", "read", {"path": "/etc/hostname"})
+```
+
+### `filesystem.permissions.write`
+
+Change file permissions
+
+Change the mode, owner and/or group of a path under an approved root. At least one of mode, owner or group is required.
+
+- Risk: **high**
+- Requires confirmation: `true`
+- Platforms: `linux/amd64`, `linux/arm64`, `windows/amd64`
+
+Operations:
+
+- `write` — Update the mode, owner and/or group of a path, leaving omitted fields unchanged.
+  - Example args: `{
+            "path": "/tmp/example.txt",
+            "mode": "0644",
+            "owner": "root",
+            "group": "root"
+          }`
+  - Errors: `CAPABILITY_DENIED`, `INVALID_ARGUMENT`, `NOT_FOUND`, `UNSUPPORTED`, `OS_OPERATION_FAILED`
+
+Example:
+
+```text
+panel.core.invoke("filesystem.permissions.write", "write", {"path": "/tmp/example.txt", "mode": "0644", "owner": "root", "group": "root"})
+```
+
+### `filesystem.acl.read`
+
+Read file ACL
+
+Read the access-control entries of a path under an approved root.
+
+- Risk: **low**
+- Requires confirmation: `false`
+- Platforms: `linux/amd64`, `linux/arm64`, `windows/amd64`
+
+Operations:
+
+- `read` — Return the ACL entries for a path.
+  - Example args: `{
+            "path": "/etc/hostname"
+          }`
+  - Errors: `CAPABILITY_DENIED`, `INVALID_ARGUMENT`, `NOT_FOUND`, `UNSUPPORTED`, `OS_OPERATION_FAILED`
+
+Example:
+
+```text
+panel.core.invoke("filesystem.acl.read", "read", {"path": "/etc/hostname"})
+```
+
+### `filesystem.acl.write`
+
+Change file ACL
+
+Replace the access-control entries of a path under an approved root. On Linux ACL changes require getfacl/setfacl support; Windows uses native allow/deny ACEs.
+
+- Risk: **high**
+- Requires confirmation: `true`
+- Platforms: `linux/amd64`, `linux/arm64`, `windows/amd64`
+
+Operations:
+
+- `write` — Replace the ACL entries for a path. An empty list clears explicit entries.
+  - Example args: `{
+            "path": "/etc/hostname",
+            "entries": [
+              {
+                "principal": "u:alice",
+                "type": "allow",
+                "permissions": "rwx"
+              },
+              {
+                "principal": "g:devs",
+                "type": "allow",
+                "permissions": "r-x"
+              }
+            ]
+          }`
+  - Errors: `CAPABILITY_DENIED`, `INVALID_ARGUMENT`, `NOT_FOUND`, `UNSUPPORTED`, `OS_OPERATION_FAILED`
+
+Example:
+
+```text
+panel.core.invoke("filesystem.acl.write", "write", {"path": "/etc/hostname", "entries": [{"principal": "u:alice", "type": "allow", "permissions": "rwx"}]})
 ```
 
 ### `tasks.read`

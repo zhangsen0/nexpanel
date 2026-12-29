@@ -45,7 +45,8 @@ func TestIdentityAndCapabilities(t *testing.T) {
 	for _, key := range []string{
 		contract.CapIdentity, contract.CapMetrics, contract.CapProcessList,
 		contract.CapFilesystemList, contract.CapFilesystemWrite, contract.CapNetworkInterfaces,
-		contract.CapNetworkRoutes,
+		contract.CapNetworkRoutes, contract.CapFilesystemPermissionsRead,
+		contract.CapFilesystemPermissionsWrite,
 	} {
 		if !rep.Capabilities[key].Supported {
 			t.Errorf("%s should be supported: %+v", key, rep.Capabilities[key])
@@ -111,6 +112,7 @@ func TestCapabilityDetectionWithFakeTools(t *testing.T) {
 		contract.CapFirewallStatus, contract.CapFirewallNftables,
 		contract.CapFirewallApply, contract.CapNetworkApply,
 		contract.CapSchedulerApply, contract.CapPackageInstall,
+		contract.CapFilesystemACLRead, contract.CapFilesystemACLWrite,
 		contract.CapPackageManagers, contract.CapPackageQuery,
 	} {
 		c := rep.Capabilities[key]

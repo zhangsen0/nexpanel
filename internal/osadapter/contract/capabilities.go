@@ -9,13 +9,17 @@ const (
 	CapMetrics  = "system.metrics"
 	CapDisks    = "system.disks"
 
-	CapFilesystemList   = "filesystem.list"
-	CapFilesystemStat   = "filesystem.stat"
-	CapFilesystemRead   = "filesystem.read"
-	CapFilesystemWrite  = "filesystem.write"
-	CapFilesystemMkdir  = "filesystem.mkdir"
-	CapFilesystemDelete = "filesystem.delete"
-	CapFilesystemRename = "filesystem.rename"
+	CapFilesystemList             = "filesystem.list"
+	CapFilesystemStat             = "filesystem.stat"
+	CapFilesystemRead             = "filesystem.read"
+	CapFilesystemWrite            = "filesystem.write"
+	CapFilesystemMkdir            = "filesystem.mkdir"
+	CapFilesystemDelete           = "filesystem.delete"
+	CapFilesystemRename           = "filesystem.rename"
+	CapFilesystemPermissionsRead  = "filesystem.permissions.read"
+	CapFilesystemPermissionsWrite = "filesystem.permissions.write"
+	CapFilesystemACLRead          = "filesystem.acl.read"
+	CapFilesystemACLWrite         = "filesystem.acl.write"
 
 	CapProcessList   = "process.list"
 	CapProcessSignal = "process.signal"
@@ -60,7 +64,9 @@ func AllCapabilityKeys() []string {
 		CapIdentity, CapMetrics, CapDisks,
 		CapFilesystemList, CapFilesystemStat, CapFilesystemRead,
 		CapFilesystemWrite, CapFilesystemMkdir, CapFilesystemDelete,
-		CapFilesystemRename,
+		CapFilesystemRename, CapFilesystemPermissionsRead,
+		CapFilesystemPermissionsWrite, CapFilesystemACLRead,
+		CapFilesystemACLWrite,
 		CapProcessList, CapProcessSignal,
 		CapServiceList, CapServiceControl, CapServiceSystemd, CapServiceOpenRC,
 		CapServiceSysV, CapServiceSC,

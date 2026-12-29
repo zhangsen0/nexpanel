@@ -46,6 +46,10 @@ var Capabilities = []string{
 	"filesystem.mkdir",
 	"filesystem.delete",
 	"filesystem.rename",
+	"filesystem.permissions.read",
+	"filesystem.permissions.write",
+	"filesystem.acl.read",
+	"filesystem.acl.write",
 	"tasks.read",
 	"tasks.cancel",
 	"logs.read",
@@ -90,6 +94,7 @@ var readOnlyCaps = []string{
 	"system.service.read", "system.network.read", "system.firewall.read",
 	"system.scheduler.read",
 	"package.query", "filesystem.list", "filesystem.read", "tasks.read",
+	"filesystem.permissions.read", "filesystem.acl.read",
 	"logs.read", "market.read", "plugin.read", "plugin.invoke", "update.read",
 	"system.settings.read",
 }

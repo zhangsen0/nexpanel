@@ -127,6 +127,10 @@ Capability operations are deliberately structured:
 | filesystem.mkdir | `mkdir {path,mode}` |
 | filesystem.delete | `delete {path,recursive}` |
 | filesystem.rename | `rename {old_path,new_path}` |
+| filesystem.permissions.read | `read {path}` |
+| filesystem.permissions.write | `write {path,mode?,owner?,group?}` (high risk, confirmation; at least one field) |
+| filesystem.acl.read | `read {path}` |
+| filesystem.acl.write | `write {path,entries}` (high risk, confirmation) |
 | tasks.read | `list {}`, `get {id}`, `logs {id,offset,limit}` |
 | tasks.cancel | `cancel {id}` |
 | market.read | `sources {}`, `plugins {}`, `status {}` |
@@ -157,6 +161,19 @@ list. The default root list is empty for third-party plugins; builtin
 `core.file-manager` gets a configured root (default `/` on Linux). Paths are
 cleaned and checked after symlink resolution.
 
+Permission and ACL reads return the portable `FilePermissions` (`mode`,
+`owner`, `group`) and `ACLEntry` list. Permission writes update `mode`,
+`owner` and/or `group` (at least one field is required); ACL writes replace the
+entry list, where each entry carries `principal`, `type`, `permissions` and
+`inherited`. On Linux permissions map to POSIX mode/owner/group and ACLs use
+`getfacl`/`setfacl` when available; on Windows the ACL is authoritative, `mode`
+is a best-effort projection, and entries use native account names or SIDs with
+allow/deny and inherited flags. Permission and ACL writes are high risk and
+require explicit confirmation. Adapters that cannot apply a change return
+`UNSUPPORTED`; unknown paths return `NOT_FOUND`. All of these capabilities use
+the same approved-root and symlink-resolved path normalization as the other
+filesystem capabilities.
+
 ## 4. OS Adapter
 
 `internal/osadapter.Adapter` is implemented by Linux (`internal/osadapter/linux`),
@@ -178,6 +195,10 @@ FirewallConfirm(ctx, operation_id) -> error
 FirewallRollback(ctx, operation_id) -> error
 SchedulerList(ctx) -> []ScheduledTask
 SchedulerApply(ctx, task) -> error
+FilesystemPermissions(ctx, path) -> (FilePermissions, error)
+FilesystemSetPermissions(ctx, path, perms) -> error
+FilesystemACLRead(ctx, path) -> ([]ACLEntry, error)
+FilesystemACLWrite(ctx, path, entries) -> error
 ```
 
 `NetworkApply` captures the prior interface and route state and registers a
@@ -191,6 +212,16 @@ returns `NOT_FOUND`. Adapters that cannot guarantee probe/rollback report
 `UNSUPPORTED` for these mutations instead of pretending to change the host;
 the mock adapter implements the full lifecycle deterministically for tests and
 the SDK development host.
+
+`FilesystemPermissions`/`FilesystemSetPermissions` expose POSIX mode, owner
+and group on Linux and a best-effort projection on Windows, where the ACL is
+authoritative. `FilesystemACLRead`/`FilesystemACLWrite` expose portable
+`ACLEntry` records: Linux maps them to `getfacl`/`setfacl` (basic POSIX
+entries and named user/group entries, no deny entries), while Windows uses
+native allow/deny ACEs with inherited flags and account names or SIDs. The
+mock adapter keeps deterministic in-memory permission and ACL state keyed by
+canonical virtual path, seeded from its filesystem entries and overridable
+through these methods.
 
 ## 5. Storage
 

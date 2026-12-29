@@ -20,6 +20,8 @@ type (
 	Metrics          = contract.Metrics
 	DiskInfo         = contract.DiskInfo
 	FileEntry        = contract.FileEntry
+	FilePermissions  = contract.FilePermissions
+	ACLEntry         = contract.ACLEntry
 	ProcessFilter    = contract.ProcessFilter
 	ProcessInfo      = contract.ProcessInfo
 	ServiceInfo      = contract.ServiceInfo
