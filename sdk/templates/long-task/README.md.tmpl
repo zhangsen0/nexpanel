@@ -1,0 +1,19 @@
+# __PLUGIN_NAME__
+
+`__PLUGIN_ID__` 插件，由 NexPanel SDK 的 `long-task` 模板创建，演示任务列表、详情、分页日志与取消操作。
+
+## 权限
+
+- `tasks.read` — 列出任务、读取任务详情和日志
+- `tasks.cancel` — 取消任务
+
+任务的真实执行、进度和日志由核心任务调度器负责。
+
+## 开发命令
+
+```bash
+nexpanel plugin test
+nexpanel plugin dev
+nexpanel plugin build
+nexpanel plugin validate dist/__PLUGIN_ID__-__PLUGIN_VERSION__.nxp
+```

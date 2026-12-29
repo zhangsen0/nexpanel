@@ -1,0 +1,8 @@
+// Read-only template: two low-risk read capabilities, no mutations.
+import panel.core
+
+export fn overview(args: map) -> Result {
+    let info = panel.core.invoke("system.info.read", "identity", {});
+    let metrics = panel.core.invoke("system.metrics.read", "metrics", {});
+    return {"identity": info, "metrics": metrics};
+}

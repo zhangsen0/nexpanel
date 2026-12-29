@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>__PLUGIN_NAME__</title>
+  <style>
+    body { margin: 0; padding: 24px; font-family: system-ui, sans-serif; color: #1f2937; background: #f8fafc; }
+    main { max-width: 820px; margin: 0 auto; }
+    h1 { font-size: 20px; margin: 0 0 16px; }
+    form { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
+    input { border: 1px solid #cbd5e1; border-radius: 6px; padding: 8px 10px; font: inherit; }
+    button { border: 0; border-radius: 6px; padding: 8px 14px; background: #2563eb; color: #fff; cursor: pointer; font: inherit; }
+    button.danger { background: #dc2626; }
+    table { width: 100%; border-collapse: collapse; background: #fff; border-radius: 10px; overflow: hidden; }
+    th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid #e2e8f0; }
+    th { background: #f1f5f9; color: #64748b; font-size: 13px; }
+    .empty { color: #64748b; padding: 16px 0; }
+    .error { color: #b91c1c; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>__PLUGIN_NAME__</h1>
+    <form id="form">
+      <input id="id" placeholder="记录 ID" required pattern="[A-Za-z0-9_-]{1,64}">
+      <input id="name" placeholder="显示名称" required>
+      <button type="submit">保存</button>
+    </form>
+    <div id="status"></div>
+    <table>
+      <thead><tr><th>ID</th><th>名称</th><th></th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+    <p id="empty" class="empty" hidden>暂无记录。</p>
+  </main>
+  <script src="/static/plugin-bridge.js"></script>
+  <script>
+    const rows = document.getElementById("rows");
+    const empty = document.getElementById("empty");
+    const status = document.getElementById("status");
+    function render(items) {
+      rows.textContent = "";
+      const visible = items.filter((item) => item !== null && item !== undefined);
+      empty.hidden = visible.length !== 0;
+      for (const item of visible) {
+        const tr = document.createElement("tr");
+        const idCell = document.createElement("td");
+        idCell.textContent = item.id;
+        const nameCell = document.createElement("td");
+        nameCell.textContent = item.name;
+        const actionCell = document.createElement("td");
+        const del = document.createElement("button");
+        del.type = "button";
+        del.className = "danger";
+        del.textContent = "删除";
+        del.addEventListener("click", async () => {
+          try {
+            const result = await NexPanel.invoke("delete", { id: item.id });
+            render(result.data.items || []);
+          } catch (err) { status.textContent = "错误: " + err.message; status.className = "error"; }
+        });
+        actionCell.appendChild(del);
+        tr.append(idCell, nameCell, actionCell);
+        rows.appendChild(tr);
+      }
+    }
+    async function load() {
+      try {
+        const result = await NexPanel.invoke("list", {});
+        render(result.data.items || []);
+      } catch (err) { status.textContent = "错误: " + err.message; status.className = "error"; }
+    }
+    document.getElementById("form").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      status.textContent = "";
+      try {
+        const result = await NexPanel.invoke("save", {
+          id: document.getElementById("id").value,
+          name: document.getElementById("name").value
+        });
+        render(result.data.items || []);
+        document.getElementById("form").reset();
+      } catch (err) { status.textContent = "错误: " + err.message; status.className = "error"; }
+    });
+    load();
+  </script>
+</body>
+</html>

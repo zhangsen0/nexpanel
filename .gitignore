@@ -1,0 +1,26 @@
+# Local workspace credentials / agent instructions
+AGENTS.md
+
+# Build output
+bin/
+dist/
+*.test
+*.out
+coverage.*
+
+# Runtime data and secrets
+devdata/
+*.key
+*.pem
+*.raw
+private/
+.env
+
+# OS/editor
+.DS_Store
+.idea/
+.vscode/
+# Compiled helper binaries accidentally placed at repo root
+/nxc
+/paneld
+/nexpanel

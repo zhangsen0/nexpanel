@@ -1,0 +1,52 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.24.x"
+          cache: false
+      - name: Standard-library only
+        run: CGO_ENABLED=0 ./scripts/check-stdlib-only.sh
+      - name: Test
+        run: go test ./...
+      - name: Vet
+        run: go vet ./...
+      - name: JavaScript syntax
+        run: |
+          for f in internal/webui/static/*.js builtin-plugins/*/ui/*.js; do
+            node --check "$f"
+          done
+      - name: Race tests
+        run: go test -race ./...
+
+  cross-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.24.x"
+          cache: false
+      - name: Linux amd64
+        run: CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build ./cmd/paneld
+      - name: Linux arm64
+        run: CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build ./cmd/paneld
+      - name: Windows amd64
+        run: CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build ./cmd/paneld
+      - name: Self-test
+        run: |
+          CGO_ENABLED=0 go build -o /tmp/paneld ./cmd/paneld
+          /tmp/paneld --self-test

@@ -1,0 +1,330 @@
+package updater
+
+import (
+	"bytes"
+	"context"
+	"crypto/ed25519"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/zhangsen0/nexpanel/internal/errs"
+	"github.com/zhangsen0/nexpanel/internal/market/proxy"
+	"github.com/zhangsen0/nexpanel/internal/market/signature"
+)
+
+// AuditEvent is delivered to the AuditSink for update lifecycle actions.
+type AuditEvent struct {
+	Time    time.Time `json:"time"`
+	Action  string    `json:"action"`
+	Version string    `json:"version,omitempty"`
+	OK      bool      `json:"ok"`
+	Message string    `json:"message,omitempty"`
+}
+
+// AuditSink receives update audit events. Implementations must not block.
+type AuditSink interface {
+	Record(ctx context.Context, event AuditEvent)
+}
+
+// AuditFunc adapts a function to AuditSink.
+type AuditFunc func(ctx context.Context, event AuditEvent)
+
+// Record calls f when non-nil.
+func (f AuditFunc) Record(ctx context.Context, event AuditEvent) {
+	if f != nil {
+		f(ctx, event)
+	}
+}
+
+type noopAudit struct{}
+
+func (noopAudit) Record(context.Context, AuditEvent) {}
+
+// Options configures an Updater.
+type Options struct {
+	// RootDir is the data directory; staging defaults to
+	// RootDir/updates/staging and rollback to RootDir/updates/rollback.
+	RootDir string
+	// StagingDir and RollbackDir override the derived directories.
+	StagingDir  string
+	RollbackDir string
+	// BinaryPath is the installed panel binary; empty uses os.Executable().
+	BinaryPath string
+	// StateStore persists Installation state; empty uses an in-memory store.
+	StateStore StateStore
+	// Audit receives lifecycle events; empty discards them.
+	Audit AuditSink
+	// Downloader performs all network fetches through the proxy chain.
+	Downloader *proxy.Downloader
+	// TrustedKeys maps update signing key ids to Ed25519 public keys.
+	// Download and Apply verify artifact signatures against this map.
+	TrustedKeys map[string]ed25519.PublicKey
+	// SelfTestTimeout bounds the staged binary's --self-test invocation
+	// (default 30s).
+	SelfTestTimeout time.Duration
+}
+
+// Updater performs check, download, apply and rollback operations for one
+// installation. Only one mutating operation (apply/rollback) may run at a
+// time; concurrent attempts return CONFLICT.
+type Updater struct {
+	stagingDir      string
+	rollbackDir     string
+	binaryPath      string
+	store           StateStore
+	audit           AuditSink
+	dl              *proxy.Downloader
+	trustedKeys     map[string]ed25519.PublicKey
+	selfTestTimeout time.Duration
+	mu              sync.Mutex
+}
+
+// NewUpdater validates options and constructs an Updater.
+func NewUpdater(opts Options) (*Updater, error) {
+	staging := opts.StagingDir
+	if staging == "" {
+		if opts.RootDir == "" {
+			return nil, errs.Invalid("updater requires RootDir or an explicit StagingDir")
+		}
+		staging = filepath.Join(opts.RootDir, "updates", "staging")
+	}
+	rollback := opts.RollbackDir
+	if rollback == "" {
+		if opts.RootDir == "" {
+			return nil, errs.Invalid("updater requires RootDir or an explicit RollbackDir")
+		}
+		rollback = filepath.Join(opts.RootDir, "updates", "rollback")
+	}
+	binary := opts.BinaryPath
+	if binary == "" {
+		exe, err := os.Executable()
+		if err != nil {
+			return nil, errs.New(errs.UpdateFailed, "cannot determine current executable: "+err.Error())
+		}
+		binary = exe
+	}
+	absBin, err := filepath.Abs(binary)
+	if err != nil {
+		return nil, errs.Invalid("invalid binary path")
+	}
+	if resolved, err := filepath.EvalSymlinks(absBin); err == nil {
+		absBin = resolved
+	}
+	absStaging, err := filepath.Abs(staging)
+	if err != nil {
+		return nil, errs.Invalid("invalid staging directory")
+	}
+	absRollback, err := filepath.Abs(rollback)
+	if err != nil {
+		return nil, errs.Invalid("invalid rollback directory")
+	}
+	u := &Updater{
+		stagingDir:      absStaging,
+		rollbackDir:     absRollback,
+		binaryPath:      absBin,
+		store:           opts.StateStore,
+		audit:           opts.Audit,
+		dl:              opts.Downloader,
+		selfTestTimeout: opts.SelfTestTimeout,
+	}
+	if u.store == nil {
+		u.store = NewMemoryStateStore()
+	}
+	if u.audit == nil {
+		u.audit = noopAudit{}
+	}
+	if u.selfTestTimeout <= 0 {
+		u.selfTestTimeout = 30 * time.Second
+	}
+	if len(opts.TrustedKeys) > 0 {
+		u.trustedKeys = make(map[string]ed25519.PublicKey, len(opts.TrustedKeys))
+		for id, pub := range opts.TrustedKeys {
+			u.trustedKeys[id] = append(ed25519.PublicKey(nil), pub...)
+		}
+	}
+	return u, nil
+}
+
+// BinaryPath returns the installed binary path this updater manages.
+func (u *Updater) BinaryPath() string { return u.binaryPath }
+
+// StagingDir returns the staging directory.
+func (u *Updater) StagingDir() string { return u.stagingDir }
+
+// RollbackDir returns the rollback directory.
+func (u *Updater) RollbackDir() string { return u.rollbackDir }
+
+func (u *Updater) auditEvent(ctx context.Context, action, version string, err error, msg string) {
+	ev := AuditEvent{Time: time.Now().UTC(), Action: action, Version: version, OK: err == nil}
+	if err != nil {
+		ev.Message = err.Error()
+	} else {
+		ev.Message = msg
+	}
+	u.audit.Record(ctx, ev)
+}
+
+func (u *Updater) fetchBytes(ctx context.Context, rawURL string, limit int64, token string) ([]byte, error) {
+	if u.dl == nil {
+		return nil, errs.New(errs.DownloadFailed, "update downloader is not configured")
+	}
+	var headers map[string]string
+	if token != "" {
+		headers = map[string]string{"Authorization": "Bearer " + token}
+	}
+	var buf bytes.Buffer
+	if _, err := u.dl.DownloadWithHeaders(ctx, rawURL, &buf, limit, headers); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
+}
+
+func (u *Updater) signerKey(keys map[string]ed25519.PublicKey, id string) (ed25519.PublicKey, error) {
+	if id != "" {
+		pub, ok := keys[id]
+		if !ok || len(pub) != ed25519.PublicKeySize {
+			return nil, errs.New(errs.PluginSignatureInvalid, fmt.Sprintf("unknown update signing key %q", id))
+		}
+		return pub, nil
+	}
+	if len(keys) == 1 {
+		for _, pub := range keys {
+			if len(pub) != ed25519.PublicKeySize {
+				return nil, errs.New(errs.PluginSignatureInvalid, "invalid update signing key")
+			}
+			return pub, nil
+		}
+	}
+	return nil, errs.New(errs.PluginSignatureInvalid, "update signing key is not configured")
+}
+
+// Check fetches and verifies signed update metadata, checks the version and
+// upgrade path, and selects the artifact for platform. trustedKeys maps key
+// ids to Ed25519 public keys; source.TrustKeyID selects the metadata key.
+func (u *Updater) Check(ctx context.Context, source Source, currentVersion, platform string, trustedKeys map[string]ed25519.PublicKey) (*CheckResult, error) {
+	if u.dl == nil {
+		return nil, errs.New(errs.DownloadFailed, "update downloader is not configured")
+	}
+	if err := source.Validate(); err != nil {
+		return nil, err
+	}
+	if !semverRe.MatchString(currentVersion) {
+		return nil, errs.Invalid("current version %q is not SemVer", currentVersion)
+	}
+	raw, err := u.fetchBytes(ctx, source.URL, MaxMetadataBytes, source.Token)
+	if err != nil {
+		u.auditEvent(ctx, ActionCheck, "", err, "")
+		return nil, err
+	}
+	sigURL := source.SignatureURL
+	if sigURL == "" {
+		sigURL = source.URL + ".sig"
+	}
+	sigRaw, err := u.fetchBytes(ctx, sigURL, MaxSignatureBytes, source.Token)
+	if err != nil {
+		u.auditEvent(ctx, ActionCheck, "", err, "")
+		return nil, err
+	}
+	sig, err := signature.DecodeSignature(string(sigRaw))
+	if err != nil {
+		e := errs.New(errs.PluginSignatureInvalid, "update metadata signature encoding is invalid")
+		u.auditEvent(ctx, ActionCheck, "", e, "")
+		return nil, e
+	}
+	pub, err := u.signerKey(trustedKeys, source.TrustKeyID)
+	if err != nil {
+		u.auditEvent(ctx, ActionCheck, "", err, "")
+		return nil, err
+	}
+	if err := VerifyMetadataSignature(raw, sig, pub); err != nil {
+		u.auditEvent(ctx, ActionCheck, "", err, "")
+		return nil, err
+	}
+	meta, err := ParseMetadata(raw)
+	if err != nil {
+		u.auditEvent(ctx, ActionCheck, "", err, "")
+		return nil, err
+	}
+	if meta.Channel != source.EffectiveChannel() {
+		e := errs.New(errs.UpdateFailed, fmt.Sprintf("metadata channel %q is not accepted by source channel %q", meta.Channel, source.EffectiveChannel()))
+		u.auditEvent(ctx, ActionCheck, meta.Version, e, "")
+		return nil, e
+	}
+	if CompareVersions(currentVersion, meta.MinSupportedVersion) < 0 {
+		e := errs.New(errs.UpdateFailed, fmt.Sprintf("current version %s is below the minimum supported version %s", currentVersion, meta.MinSupportedVersion))
+		u.auditEvent(ctx, ActionCheck, meta.Version, e, "")
+		return nil, e
+	}
+	result := &CheckResult{Metadata: meta, CurrentVersion: currentVersion}
+	if CompareVersions(meta.Version, currentVersion) <= 0 {
+		u.auditEvent(ctx, ActionCheck, meta.Version, nil, "no update available")
+		return result, nil
+	}
+	parts := strings.Split(platform, "/")
+	if len(parts) != 2 || parts[0] == "" || parts[1] == "" {
+		e := errs.Invalid("platform must be os/arch")
+		u.auditEvent(ctx, ActionCheck, meta.Version, e, "")
+		return nil, e
+	}
+	var selected *Artifact
+	for i := range meta.Artifacts {
+		a := &meta.Artifacts[i]
+		if a.OS == parts[0] && a.Arch == parts[1] {
+			cp := *a
+			selected = &cp
+			break
+		}
+	}
+	if selected == nil {
+		e := errs.New(errs.NotFound, fmt.Sprintf("no update artifact for platform %s", platform))
+		u.auditEvent(ctx, ActionCheck, meta.Version, e, "")
+		return nil, e
+	}
+	artifactPub, err := u.signerKey(trustedKeys, selected.KeyID)
+	if err != nil {
+		u.auditEvent(ctx, ActionCheck, meta.Version, err, "")
+		return nil, err
+	}
+	if err := VerifyArtifactSignature(meta, *selected, artifactPub); err != nil {
+		u.auditEvent(ctx, ActionCheck, meta.Version, err, "")
+		return nil, err
+	}
+	result.Artifact = selected
+	result.UpdateAvailable = true
+	u.auditEvent(ctx, ActionCheck, meta.Version, nil, "update available")
+	return result, nil
+}
+
+// lockMutations attempts the exclusive update mutex. A concurrent apply or
+// rollback returns CONFLICT.
+func (u *Updater) lockMutations() error {
+	if !u.mu.TryLock() {
+		return errs.New(errs.Conflict, "an update operation is already in progress")
+	}
+	return nil
+}
+
+func (u *Updater) loadState() (*Installation, error) {
+	inst, err := u.store.Load()
+	if err != nil {
+		return nil, err
+	}
+	if inst == nil {
+		inst = &Installation{SchemaVersion: SchemaVersion}
+	}
+	inst.normalize()
+	if inst.CurrentVersion != "" && !semverRe.MatchString(inst.CurrentVersion) {
+		return nil, errs.New(errs.StorageCorrupted, "installation state has an invalid current version")
+	}
+	return inst, nil
+}
+
+func isSignatureError(err error) bool {
+	var e *errs.Error
+	return errors.As(err, &e) && e.Code == errs.PluginSignatureInvalid
+}

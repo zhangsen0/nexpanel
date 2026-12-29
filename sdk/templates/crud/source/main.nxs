@@ -1,0 +1,66 @@
+// CRUD template: reads and writes only plugin-owned KV storage.
+//
+// panel.storage is automatically namespaced to plugin.<plugin_id>.<namespace>,
+// so this template needs no system capability.
+//
+// NVM lists have a fixed length after LIST_NEW (the VM has no list append
+// opcode), so this template keeps a 20-slot table and reuses freed slots.
+// Increase the literal below if you need more records, or store each record
+// under its own key for larger data sets.
+
+export fn list(args: map) -> Result {
+    let items = panel.storage.get("crud", "items");
+    if (items == null) {
+        items = [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null];
+    }
+    return {"items": items};
+}
+
+export fn save(args: map) -> Result {
+    let items = panel.storage.get("crud", "items");
+    if (items == null) {
+        items = [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null];
+    }
+    let id = args.id;
+    let name = args.name;
+    let replaced = false;
+    let free = -1;
+    let i = 0;
+    while (i < len(items)) {
+        let item = items[i];
+        if (item != null && item.id == id) {
+            items[i] = {"id": id, "name": name};
+            replaced = true;
+        }
+        if (item == null && free < 0) {
+            free = i;
+        }
+        i = i + 1;
+    }
+    if (!replaced) {
+        if (free < 0) {
+            return {"items": items, "error": "容量已满，请删除一条记录"};
+        }
+        items[free] = {"id": id, "name": name};
+    }
+    panel.storage.put("crud", "items", items);
+    return {"items": items};
+}
+
+export fn delete(args: map) -> Result {
+    let items = panel.storage.get("crud", "items");
+    if (items == null) {
+        items = [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null];
+    }
+    let id = args.id;
+    let i = 0;
+    while (i < len(items)) {
+        let item = items[i];
+        if (item != null && item.id == id) {
+            items[i] = null;
+        }
+        i = i + 1;
+    }
+    panel.storage.put("crud", "items", items);
+    return {"items": items};
+}

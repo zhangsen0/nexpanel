@@ -1,0 +1,144 @@
+package sdk
+
+import (
+	"os"
+	"strings"
+	"testing"
+)
+
+func TestSchemaLoads(t *testing.T) {
+	s, err := LoadHostAPISchema()
+	if err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	if s.SchemaVersion != 1 || s.APIVersion != "1" {
+		t.Fatalf("unexpected schema versions: %d %q", s.SchemaVersion, s.APIVersion)
+	}
+	if len(s.CallForms) != 8 {
+		t.Fatalf("expected 8 host call forms, got %d", len(s.CallForms))
+	}
+	wantCalls := []string{
+		"panel.core.invoke", "panel.storage.get", "panel.storage.put", "panel.storage.delete",
+		"panel.jobs.enqueue", "panel.events.publish", "panel.logs.write", "panel.http.request",
+	}
+	gotCalls := map[string]bool{}
+	for _, c := range s.CallForms {
+		gotCalls[c.Name] = true
+		if c.Signature == "" || c.Description == "" {
+			t.Fatalf("call form %q missing signature/description", c.Name)
+		}
+	}
+	for _, w := range wantCalls {
+		if !gotCalls[w] {
+			t.Fatalf("missing host call form %q", w)
+		}
+	}
+	wantCaps := []string{
+		"system.info.read", "system.metrics.read", "system.process.read", "system.process.signal",
+		"system.service.read", "system.service.control", "system.network.read", "system.network.apply",
+		"system.firewall.read", "system.firewall.apply", "package.query", "package.install",
+		"filesystem.list", "filesystem.read", "filesystem.write", "filesystem.mkdir",
+		"filesystem.delete", "filesystem.rename", "tasks.read", "tasks.cancel", "logs.read",
+		"market.read", "market.manage", "market.refresh", "plugin.install", "plugin.update",
+		"plugin.read", "update.read", "update.apply",
+	}
+	known := s.KnownCapabilityIDs()
+	for _, w := range wantCaps {
+		if !known[w] {
+			t.Fatalf("missing capability %q", w)
+		}
+	}
+}
+
+func TestSchemaOperationsAndPermissions(t *testing.T) {
+	s := MustHostAPISchema()
+	// Every capability must document risk, platforms, examples and at least one
+	// operation; high-risk operations need explicit confirmation metadata.
+	for _, c := range s.Capabilities {
+		if c.Description == "" || c.Title == "" {
+			t.Fatalf("capability %q lacks title/description", c.ID)
+		}
+		if len(c.Examples) == 0 {
+			t.Fatalf("capability %q lacks examples", c.ID)
+		}
+		for _, op := range c.Operations {
+			if len(op.ArgsSchema) == 0 {
+				t.Fatalf("capability %q operation %q lacks args_schema", c.ID, op.Name)
+			}
+			if len(op.ExampleArgs) == 0 {
+				t.Fatalf("capability %q operation %q lacks example_args", c.ID, op.Name)
+			}
+			if len(op.Errors) == 0 {
+				t.Fatalf("capability %q operation %q lacks errors", c.ID, op.Name)
+			}
+		}
+	}
+	// Spot checks from docs/interfaces.md table 3.
+	fm, ok := s.Capability("filesystem.write")
+	if !ok {
+		t.Fatal("filesystem.write missing")
+	}
+	if fm.Risk != "high" || !fm.RequiresConfirmation {
+		t.Fatalf("filesystem.write should be high risk with confirmation: %+v", fm)
+	}
+	ops := map[string]bool{}
+	for _, op := range fm.Operations {
+		ops[op.Name] = true
+	}
+	if !ops["write"] {
+		t.Fatal("filesystem.write missing write operation")
+	}
+	tasks, _ := s.Capability("tasks.read")
+	taskOps := map[string]bool{}
+	for _, op := range tasks.Operations {
+		taskOps[op.Name] = true
+	}
+	for _, want := range []string{"list", "get", "logs"} {
+		if !taskOps[want] {
+			t.Fatalf("tasks.read missing operation %q", want)
+		}
+	}
+	pc, _ := s.Capability("plugin.update")
+	pcOps := map[string]bool{}
+	for _, op := range pc.Operations {
+		pcOps[op.Name] = true
+	}
+	for _, want := range []string{"update", "rollback"} {
+		if !pcOps[want] {
+			t.Fatalf("plugin.update missing operation %q", want)
+		}
+	}
+}
+
+func TestEmbeddedSchemaMatchesFile(t *testing.T) {
+	onDisk, err := os.ReadFile("host-api.schema.json")
+	if err != nil {
+		t.Fatalf("read schema: %v", err)
+	}
+	if string(onDisk) != string(HostAPISchemaJSON) {
+		t.Fatal("embedded schema differs from sdk/host-api.schema.json")
+	}
+}
+
+func TestHostAPIDocInSync(t *testing.T) {
+	s := MustHostAPISchema()
+	doc, err := os.ReadFile("host_api.md")
+	if err != nil {
+		t.Fatalf("read host_api.md: %v", err)
+	}
+	text := string(doc)
+	rendered := RenderHostAPIDoc()
+	if text != rendered {
+		t.Fatal("sdk/host_api.md is stale; regenerate it from RenderHostAPIDoc")
+	}
+	for _, c := range s.Capabilities {
+		if !strings.Contains(text, "`"+c.ID+"`") {
+			t.Fatalf("host_api.md missing capability %q", c.ID)
+		}
+		for _, op := range c.Operations {
+			if !strings.Contains(text, "`"+op.Name+"`") {
+				t.Fatalf("host_api.md missing operation %q of %q", op.Name, c.ID)
+			}
+		}
+	}
+}

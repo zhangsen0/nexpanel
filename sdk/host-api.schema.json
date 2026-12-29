@@ -1,0 +1,1514 @@
+{
+  "schema_version": 1,
+  "api_version": "1",
+  "title": "NexPanel Host API",
+  "description": "Single source of truth for Host API calls available to NexScript plugins. A plugin calls capabilities through panel.core.invoke(capability, operation, args). Every capability must be declared in plugin.json and approved by an administrator before it can be invoked. This file is frozen with docs/interfaces.md; changes require an ADR.",
+  "call_forms": [
+    {
+      "name": "panel.core.invoke",
+      "signature": "panel.core.invoke(capability: string, operation: string, args: map) -> any",
+      "description": "Invoke one structured operation of a capability. The core broker re-checks the current user, plugin approval and parameter scope on every call."
+    },
+    {
+      "name": "panel.storage.get",
+      "signature": "panel.storage.get(namespace: string, key: string) -> any",
+      "description": "Read a value from the plugin-owned key/value namespace. The core rewrites the namespace to plugin.<plugin_id>.<namespace>."
+    },
+    {
+      "name": "panel.storage.put",
+      "signature": "panel.storage.put(namespace: string, key: string, value: any) -> any",
+      "description": "Write a JSON-like value to the plugin-owned key/value namespace."
+    },
+    {
+      "name": "panel.storage.delete",
+      "signature": "panel.storage.delete(namespace: string, key: string) -> any",
+      "description": "Delete a key from the plugin-owned key/value namespace."
+    },
+    {
+      "name": "panel.jobs.enqueue",
+      "signature": "panel.jobs.enqueue(handler: string, args: map, schedule: string) -> string",
+      "description": "Persist a task for the core scheduler. Plugins never spawn processes. Returns the job id."
+    },
+    {
+      "name": "panel.events.publish",
+      "signature": "panel.events.publish(topic: string, payload: any) -> any",
+      "description": "Publish a bounded event to the core event bus."
+    },
+    {
+      "name": "panel.logs.write",
+      "signature": "panel.logs.write(level: string, message: string, fields: map) -> any",
+      "description": "Append a bounded structured log entry attributed to the plugin and request."
+    },
+    {
+      "name": "panel.http.request",
+      "signature": "panel.http.request(profile: string, request: map) -> any",
+      "description": "Perform an outbound HTTP request through the core proxy using an approved profile. No raw sockets are exposed."
+    }
+  ],
+  "permissions": {
+    "model": "capability",
+    "note": "Declaring a capability in plugin.json is a request, not a grant. Installation requires administrator approval and the core re-checks the current user's role and the plugin's approved capabilities on every invocation.",
+    "risk_levels": {
+      "low": "Read-only information that is safe to repeat.",
+      "medium": "Reversible changes to plugin-owned data or non-critical state.",
+      "high": "Destructive, privileged or externally visible changes that require explicit confirmation."
+    }
+  },
+  "capabilities": [
+    {
+      "id": "system.info.read",
+      "title": "Read system identity",
+      "description": "Panel version, host name, operating system and kernel identity.",
+      "risk": "low",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64",
+        "windows/amd64"
+      ],
+      "requires_confirmation": false,
+      "operations": [
+        {
+          "name": "identity",
+          "description": "Return panel, OS and host identity.",
+          "args_schema": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": false
+          },
+          "returns": "map",
+          "example_args": {},
+          "errors": [
+            "CAPABILITY_DENIED",
+            "UNSUPPORTED"
+          ]
+        }
+      ],
+      "examples": [
+        "panel.core.invoke(\"system.info.read\", \"identity\", {})"
+      ]
+    },
+    {
+      "id": "system.metrics.read",
+      "title": "Read system metrics",
+      "description": "CPU, memory, load, disk and network summary metrics.",
+      "risk": "low",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64",
+        "windows/amd64"
+      ],
+      "requires_confirmation": false,
+      "operations": [
+        {
+          "name": "metrics",
+          "description": "Return the current metrics snapshot.",
+          "args_schema": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": false
+          },
+          "returns": "map",
+          "example_args": {},
+          "errors": [
+            "CAPABILITY_DENIED",
+            "UNSUPPORTED"
+          ]
+        }
+      ],
+      "examples": [
+        "panel.core.invoke(\"system.metrics.read\", \"metrics\", {})"
+      ]
+    },
+    {
+      "id": "system.process.read",
+      "title": "List processes",
+      "description": "Read the process table through the OS adapter.",
+      "risk": "low",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64",
+        "windows/amd64"
+      ],
+      "requires_confirmation": false,
+      "operations": [
+        {
+          "name": "list",
+          "description": "List processes, optionally filtered by query.",
+          "args_schema": {
+            "type": "object",
+            "properties": {
+              "query": {
+                "type": "string"
+              },
+              "limit": {
+                "type": "integer"
+              }
+            },
+            "additionalProperties": false
+          },
+          "returns": "list",
+          "example_args": {
+            "query": "",
+            "limit": 50
+          },
+          "errors": [
+            "CAPABILITY_DENIED",
+            "UNSUPPORTED"
+          ]
+        }
+      ],
+      "examples": [
+        "panel.core.invoke(\"system.process.read\", \"list\", {\"query\": \"\", \"limit\": 50})"
+      ]
+    },
+    {
+      "id": "system.process.signal",
+      "title": "Signal a process",
+      "description": "Send a controlled signal to a process.",
+      "risk": "high",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64",
+        "windows/amd64"
+      ],
+      "requires_confirmation": true,
+      "operations": [
+        {
+          "name": "signal",
+          "description": "Send a signal (for example TERM or KILL) to a PID.",
+          "args_schema": {
+            "type": "object",
+            "properties": {
+              "pid": {
+                "type": "integer"
+              },
+              "signal": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "pid",
+              "signal"
+            ],
+            "additionalProperties": false
+          },
+          "returns": "map",
+          "example_args": {
+            "pid": 1234,
+            "signal": "TERM"
+          },
+          "errors": [
+            "CAPABILITY_DENIED",
+            "INVALID_ARGUMENT",
+            "NOT_FOUND",
+            "OS_OPERATION_FAILED"
+          ]
+        }
+      ],
+      "examples": [
+        "panel.core.invoke(\"system.process.signal\", \"signal\", {\"pid\": 1234, \"signal\": \"TERM\"})"
+      ]
+    },
+    {
+      "id": "system.service.read",
+      "title": "List services",
+      "description": "Read services managed by the platform service manager.",
+      "risk": "low",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64",
+        "windows/amd64"
+      ],
+      "requires_confirmation": false,
+      "operations": [
+        {
+          "name": "list",
+          "description": "List known services and their state.",
+          "args_schema": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": false
+          },
+          "returns": "list",
+          "example_args": {},
+          "errors": [
+            "CAPABILITY_DENIED",
+            "UNSUPPORTED"
+          ]
+        }
+      ],
+      "examples": [
+        "panel.core.invoke(\"system.service.read\", \"list\", {})"
+      ]
+    },
+    {
+      "id": "system.service.control",
+      "title": "Control a service",
+      "description": "Start, stop, restart or reload a service.",
+      "risk": "high",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64",
+        "windows/amd64"
+      ],
+      "requires_confirmation": true,
+      "operations": [
+        {
+          "name": "control",
+          "description": "Apply an action to a named service.",
+          "args_schema": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "action": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "action"
+            ],
+            "additionalProperties": false
+          },
+          "returns": "map",
+          "example_args": {
+            "name": "nginx",
+            "action": "restart"
+          },
+          "errors": [
+            "CAPABILITY_DENIED",
+            "INVALID_ARGUMENT",
+            "NOT_FOUND",
+            "UNSUPPORTED",
+            "OS_OPERATION_FAILED"
+          ]
+        }
+      ],
+      "examples": [
+        "panel.core.invoke(\"system.service.control\", \"control\", {\"name\": \"nginx\", \"action\": \"restart\"})"
+      ]
+    },
+    {
+      "id": "system.network.read",
+      "title": "Read network configuration",
+      "description": "Network interfaces and routing table.",
+      "risk": "low",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64",
+        "windows/amd64"
+      ],
+      "requires_confirmation": false,
+      "operations": [
+        {
+          "name": "interfaces",
+          "description": "List network interfaces and addresses.",
+          "args_schema": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": false
+          },
+          "returns": "list",
+          "example_args": {},
+          "errors": [
+            "CAPABILITY_DENIED",
+            "UNSUPPORTED"
+          ]
+        },
+        {
+          "name": "routes",
+          "description": "List the routing table.",
+          "args_schema": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": false
+          },
+          "returns": "list",
+          "example_args": {},
+          "errors": [
+            "CAPABILITY_DENIED",
+            "UNSUPPORTED"
+          ]
+        }
+      ],
+      "examples": [
+        "panel.core.invoke(\"system.network.read\", \"interfaces\", {})"
+      ]
+    },
+    {
+      "id": "system.network.apply",
+      "title": "Apply network configuration",
+      "description": "Apply a validated network plan with transaction, confirmation and automatic rollback on connectivity loss.",
+      "risk": "high",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ],
+      "requires_confirmation": true,
+      "operations": [
+        {
+          "name": "apply",
+          "description": "Apply a network change plan atomically.",
+          "args_schema": {
+            "type": "object",
+            "properties": {
+              "plan": {
+                "type": "object"
+              }
+            },
+            "required": [
+              "plan"
+            ],
+            "additionalProperties": false
+          },
+          "returns": "map",
+          "example_args": {
+            "plan": {}
+          },
+          "errors": [
+            "CAPABILITY_DENIED",
+            "INVALID_ARGUMENT",
+            "UNSUPPORTED",
+            "OS_OPERATION_FAILED"
+          ]
+        }
+      ],
+      "examples": [
+        "panel.core.invoke(\"system.network.apply\", \"apply\", {\"plan\": {}})"
+      ]
+    },
+    {
+      "id": "system.firewall.read",
+      "title": "Read firewall status",
+      "description": "Read the firewall status and rule summary.",
+      "risk": "low",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64",
+        "windows/amd64"
+      ],
+      "requires_confirmation": false,
+      "operations": [
+        {
+          "name": "status",
+          "description": "Return firewall backend status and rules.",
+          "args_schema": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": false
+          },
+          "returns": "map",
+          "example_args": {},
+          "errors": [
+            "CAPABILITY_DENIED",
+            "UNSUPPORTED"
+          ]
+        }
+      ],
+      "examples": [
+        "panel.core.invoke(\"system.firewall.read\", \"status\", {})"
+      ]
+    },
+    {
+      "id": "system.firewall.apply",
+      "title": "Apply firewall rules",
+      "description": "Apply a validated firewall rule set with transaction and confirmation.",
+      "risk": "high",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ],
+      "requires_confirmation": true,
+      "operations": [
+        {
+          "name": "apply",
+          "description": "Apply the supplied rule set.",
+          "args_schema": {
+            "type": "object",
+            "properties": {
+              "rules": {
+                "type": "array"
+              }
+            },
+            "required": [
+              "rules"
+            ],
+            "additionalProperties": false
+          },
+          "returns": "map",
+          "example_args": {
+            "rules": []
+          },
+          "errors": [
+            "CAPABILITY_DENIED",
+            "INVALID_ARGUMENT",
+            "UNSUPPORTED",
+            "OS_OPERATION_FAILED"
+          ]
+        }
+      ],
+      "examples": [
+        "panel.core.invoke(\"system.firewall.apply\", \"apply\", {\"rules\": []})"
+      ]
+    },
+    {
+      "id": "package.query",
+      "title": "Query packages",
+      "description": "Look up a package in the platform package manager.",
+      "risk": "low",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64",
+        "windows/amd64"
+      ],
+      "requires_confirmation": false,
+      "operations": [
+        {
+          "name": "query",
+          "description": "Query a package by name.",
+          "args_schema": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name"
+            ],
+            "additionalProperties": false
+          },
+          "returns": "map",
+          "example_args": {
+            "name": "nginx"
+          },
+          "errors": [
+            "CAPABILITY_DENIED",
+            "INVALID_ARGUMENT",
+            "UNSUPPORTED"
+          ]
+        }
+      ],
+      "examples": [
+        "panel.core.invoke(\"package.query\", \"query\", {\"name\": \"nginx\"})"
+      ]
+    },
+    {
+      "id": "package.install",
+      "title": "Install a package",
+      "description": "Install a package through the platform package manager.",
+      "risk": "high",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64",
+        "windows/amd64"
+      ],
+      "requires_confirmation": true,
+      "operations": [
+        {
+          "name": "install",
+          "description": "Install a package by name.",
+          "args_schema": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name"
+            ],
+            "additionalProperties": false
+          },
+          "returns": "map",
+          "example_args": {
+            "name": "nginx"
+          },
+          "errors": [
+            "CAPABILITY_DENIED",
+            "INVALID_ARGUMENT",
+            "UNSUPPORTED",
+            "OS_OPERATION_FAILED"
+          ]
+        }
+      ],
+      "examples": [
+        "panel.core.invoke(\"package.install\", \"install\", {\"name\": \"nginx\"})"
+      ]
+    },
+    {
+      "id": "filesystem.list",
+      "title": "List a directory",
+      "description": "List entries of a directory under an administrator-approved root.",
+      "risk": "low",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64",
+        "windows/amd64"
+      ],
+      "requires_confirmation": false,
+      "operations": [
+        {
+          "name": "list",
+          "description": "List a directory.",
+          "args_schema": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "path"
+            ],
+            "additionalProperties": false
+          },
+          "returns": "list",
+          "example_args": {
+            "path": "/"
+          },
+          "errors": [
+            "CAPABILITY_DENIED",
+            "INVALID_ARGUMENT",
+            "NOT_FOUND",
+            "OS_OPERATION_FAILED"
+          ]
+        }
+      ],
+      "examples": [
+        "panel.core.invoke(\"filesystem.list\", \"list\", {\"path\": \"/\"})"
+      ]
+    },
+    {
+      "id": "filesystem.read",
+      "title": "Read a file",
+      "description": "Read a bounded range of a file under an approved root.",
+      "risk": "low",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64",
+        "windows/amd64"
+      ],
+      "requires_confirmation": false,
+      "operations": [
+        {
+          "name": "read",
+          "description": "Read a file range.",
+          "args_schema": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string"
+              },
+              "offset": {
+                "type": "integer"
+              },
+              "length": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "path"
+            ],
+            "additionalProperties": false
+          },
+          "returns": "map",
+          "example_args": {
+            "path": "/etc/hostname",
+            "offset": 0,
+            "length": 4096
+          },
+          "errors": [
+            "CAPABILITY_DENIED",
+            "INVALID_ARGUMENT",
+            "NOT_FOUND",
+            "REQUEST_TOO_LARGE"
+          ]
+        }
+      ],
+      "examples": [
+        "panel.core.invoke(\"filesystem.read\", \"read\", {\"path\": \"/etc/hostname\", \"offset\": 0, \"length\": 4096})"
+      ]
+    },
+    {
+      "id": "filesystem.write",
+      "title": "Write a file",
+      "description": "Write bounded file content under an approved root. Content is Base64 encoded in the argument.",
+      "risk": "high",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64",
+        "windows/amd64"
+      ],
+      "requires_confirmation": true,
+      "operations": [
+        {
+          "name": "write",
+          "description": "Write data to a file.",
+          "args_schema": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string"
+              },
+              "mode": {
+                "type": "integer"
+              },
+              "data_base64": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "path",
+              "data_base64"
+            ],
+            "additionalProperties": false
+          },
+          "returns": "map",
+          "example_args": {
+            "path": "/tmp/example.txt",
+            "mode": 420,
+            "data_base64": "aGVsbG8="
+          },
+          "errors": [
+            "CAPABILITY_DENIED",
+            "INVALID_ARGUMENT",
+            "REQUEST_TOO_LARGE",
+            "OS_OPERATION_FAILED"
+          ]
+        }
+      ],
+      "examples": [
+        "panel.core.invoke(\"filesystem.write\", \"write\", {\"path\": \"/tmp/example.txt\", \"mode\": 420, \"data_base64\": \"aGVsbG8=\"})"
+      ]
+    },
+    {
+      "id": "filesystem.mkdir",
+      "title": "Create a directory",
+      "description": "Create a directory under an approved root.",
+      "risk": "medium",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64",
+        "windows/amd64"
+      ],
+      "requires_confirmation": false,
+      "operations": [
+        {
+          "name": "mkdir",
+          "description": "Create a directory.",
+          "args_schema": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string"
+              },
+              "mode": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "path"
+            ],
+            "additionalProperties": false
+          },
+          "returns": "map",
+          "example_args": {
+            "path": "/tmp/newdir",
+            "mode": 493
+          },
+          "errors": [
+            "CAPABILITY_DENIED",
+            "INVALID_ARGUMENT",
+            "CONFLICT",
+            "OS_OPERATION_FAILED"
+          ]
+        }
+      ],
+      "examples": [
+        "panel.core.invoke(\"filesystem.mkdir\", \"mkdir\", {\"path\": \"/tmp/newdir\", \"mode\": 493})"
+      ]
+    },
+    {
+      "id": "filesystem.delete",
+      "title": "Delete a path",
+      "description": "Delete a file or directory under an approved root.",
+      "risk": "high",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64",
+        "windows/amd64"
+      ],
+      "requires_confirmation": true,
+      "operations": [
+        {
+          "name": "delete",
+          "description": "Delete a file, optionally recursively for directories.",
+          "args_schema": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string"
+              },
+              "recursive": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "path"
+            ],
+            "additionalProperties": false
+          },
+          "returns": "map",
+          "example_args": {
+            "path": "/tmp/example.txt",
+            "recursive": false
+          },
+          "errors": [
+            "CAPABILITY_DENIED",
+            "INVALID_ARGUMENT",
+            "NOT_FOUND",
+            "OS_OPERATION_FAILED"
+          ]
+        }
+      ],
+      "examples": [
+        "panel.core.invoke(\"filesystem.delete\", \"delete\", {\"path\": \"/tmp/example.txt\", \"recursive\": false})"
+      ]
+    },
+    {
+      "id": "filesystem.rename",
+      "title": "Rename a path",
+      "description": "Rename or move a file or directory under approved roots.",
+      "risk": "medium",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64",
+        "windows/amd64"
+      ],
+      "requires_confirmation": false,
+      "operations": [
+        {
+          "name": "rename",
+          "description": "Rename old_path to new_path.",
+          "args_schema": {
+            "type": "object",
+            "properties": {
+              "old_path": {
+                "type": "string"
+              },
+              "new_path": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "old_path",
+              "new_path"
+            ],
+            "additionalProperties": false
+          },
+          "returns": "map",
+          "example_args": {
+            "old_path": "/tmp/a.txt",
+            "new_path": "/tmp/b.txt"
+          },
+          "errors": [
+            "CAPABILITY_DENIED",
+            "INVALID_ARGUMENT",
+            "NOT_FOUND",
+            "CONFLICT",
+            "OS_OPERATION_FAILED"
+          ]
+        }
+      ],
+      "examples": [
+        "panel.core.invoke(\"filesystem.rename\", \"rename\", {\"old_path\": \"/tmp/a.txt\", \"new_path\": \"/tmp/b.txt\"})"
+      ]
+    },
+    {
+      "id": "tasks.read",
+      "title": "Read tasks",
+      "description": "List tasks, read one task and read its logs.",
+      "risk": "low",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64",
+        "windows/amd64"
+      ],
+      "requires_confirmation": false,
+      "operations": [
+        {
+          "name": "list",
+          "description": "List tasks.",
+          "args_schema": {
+            "type": "object",
+            "properties": {
+              "limit": {
+                "type": "integer"
+              }
+            },
+            "additionalProperties": false
+          },
+          "returns": "list",
+          "example_args": {
+            "limit": 20
+          },
+          "errors": [
+            "CAPABILITY_DENIED"
+          ]
+        },
+        {
+          "name": "get",
+          "description": "Read one task.",
+          "args_schema": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id"
+            ],
+            "additionalProperties": false
+          },
+          "returns": "map",
+          "example_args": {
+            "id": "job-..."
+          },
+          "errors": [
+            "CAPABILITY_DENIED",
+            "NOT_FOUND"
+          ]
+        },
+        {
+          "name": "logs",
+          "description": "Read a bounded page of task logs.",
+          "args_schema": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "offset": {
+                "type": "integer"
+              },
+              "limit": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "id"
+            ],
+            "additionalProperties": false
+          },
+          "returns": "map",
+          "example_args": {
+            "id": "job-...",
+            "offset": 0,
+            "limit": 200
+          },
+          "errors": [
+            "CAPABILITY_DENIED",
+            "NOT_FOUND",
+            "REQUEST_TOO_LARGE"
+          ]
+        }
+      ],
+      "examples": [
+        "panel.core.invoke(\"tasks.read\", \"list\", {\"limit\": 20})"
+      ]
+    },
+    {
+      "id": "tasks.cancel",
+      "title": "Cancel a task",
+      "description": "Request cancellation of a running or queued task.",
+      "risk": "medium",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64",
+        "windows/amd64"
+      ],
+      "requires_confirmation": false,
+      "operations": [
+        {
+          "name": "cancel",
+          "description": "Cancel a task by id.",
+          "args_schema": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id"
+            ],
+            "additionalProperties": false
+          },
+          "returns": "map",
+          "example_args": {
+            "id": "job-..."
+          },
+          "errors": [
+            "CAPABILITY_DENIED",
+            "NOT_FOUND",
+            "CONFLICT"
+          ]
+        }
+      ],
+      "examples": [
+        "panel.core.invoke(\"tasks.cancel\", \"cancel\", {\"id\": \"job-...\"})"
+      ]
+    },
+    {
+      "id": "logs.read",
+      "title": "Read panel logs",
+      "description": "Read bounded page of panel or plugin logs.",
+      "risk": "low",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64",
+        "windows/amd64"
+      ],
+      "requires_confirmation": false,
+      "operations": [
+        {
+          "name": "list",
+          "description": "List log sources or recent log entries.",
+          "args_schema": {
+            "type": "object",
+            "properties": {
+              "source": {
+                "type": "string"
+              },
+              "level": {
+                "type": "string"
+              },
+              "query": {
+                "type": "string"
+              },
+              "limit": {
+                "type": "integer"
+              }
+            },
+            "additionalProperties": false
+          },
+          "returns": "list",
+          "example_args": {
+            "source": "panel",
+            "level": "warn",
+            "limit": 100
+          },
+          "errors": [
+            "CAPABILITY_DENIED"
+          ]
+        },
+        {
+          "name": "read",
+          "description": "Read a bounded page of log entries.",
+          "args_schema": {
+            "type": "object",
+            "properties": {
+              "source": {
+                "type": "string"
+              },
+              "id": {
+                "type": "string"
+              },
+              "offset": {
+                "type": "integer"
+              },
+              "limit": {
+                "type": "integer"
+              }
+            },
+            "additionalProperties": false
+          },
+          "returns": "map",
+          "example_args": {
+            "source": "panel",
+            "offset": 0,
+            "limit": 200
+          },
+          "errors": [
+            "CAPABILITY_DENIED",
+            "NOT_FOUND"
+          ]
+        }
+      ],
+      "examples": [
+        "panel.core.invoke(\"logs.read\", \"list\", {\"source\": \"panel\", \"limit\": 100})"
+      ]
+    },
+    {
+      "id": "market.read",
+      "title": "Read market data",
+      "description": "List market sources, cached plugins and refresh status.",
+      "risk": "low",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64",
+        "windows/amd64"
+      ],
+      "requires_confirmation": false,
+      "operations": [
+        {
+          "name": "sources",
+          "description": "List configured market sources.",
+          "args_schema": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": false
+          },
+          "returns": "list",
+          "example_args": {},
+          "errors": [
+            "CAPABILITY_DENIED"
+          ]
+        },
+        {
+          "name": "plugins",
+          "description": "List cached market plugin records.",
+          "args_schema": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": false
+          },
+          "returns": "list",
+          "example_args": {},
+          "errors": [
+            "CAPABILITY_DENIED"
+          ]
+        },
+        {
+          "name": "status",
+          "description": "Read market refresh status.",
+          "args_schema": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": false
+          },
+          "returns": "map",
+          "example_args": {},
+          "errors": [
+            "CAPABILITY_DENIED"
+          ]
+        }
+      ],
+      "examples": [
+        "panel.core.invoke(\"market.read\", \"plugins\", {})"
+      ]
+    },
+    {
+      "id": "market.manage",
+      "title": "Manage market sources",
+      "description": "Add or remove a market source.",
+      "risk": "medium",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64",
+        "windows/amd64"
+      ],
+      "requires_confirmation": false,
+      "operations": [
+        {
+          "name": "add_source",
+          "description": "Add a market source.",
+          "args_schema": {
+            "type": "object",
+            "properties": {
+              "source": {
+                "type": "object"
+              }
+            },
+            "required": [
+              "source"
+            ],
+            "additionalProperties": false
+          },
+          "returns": "map",
+          "example_args": {
+            "source": {}
+          },
+          "errors": [
+            "CAPABILITY_DENIED",
+            "INVALID_ARGUMENT",
+            "CONFLICT"
+          ]
+        },
+        {
+          "name": "remove_source",
+          "description": "Remove a market source by id.",
+          "args_schema": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id"
+            ],
+            "additionalProperties": false
+          },
+          "returns": "map",
+          "example_args": {
+            "id": "official"
+          },
+          "errors": [
+            "CAPABILITY_DENIED",
+            "NOT_FOUND"
+          ]
+        }
+      ],
+      "examples": [
+        "panel.core.invoke(\"market.manage\", \"remove_source\", {\"id\": \"official\"})"
+      ]
+    },
+    {
+      "id": "market.refresh",
+      "title": "Refresh market",
+      "description": "Refresh cached market indexes and signatures.",
+      "risk": "low",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64",
+        "windows/amd64"
+      ],
+      "requires_confirmation": false,
+      "operations": [
+        {
+          "name": "refresh",
+          "description": "Refresh all markets or one source.",
+          "args_schema": {
+            "type": "object",
+            "properties": {
+              "source_id": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
+          },
+          "returns": "map",
+          "example_args": {
+            "source_id": "official"
+          },
+          "errors": [
+            "CAPABILITY_DENIED",
+            "DOWNLOAD_FAILED",
+            "PLUGIN_SIGNATURE_INVALID"
+          ]
+        }
+      ],
+      "examples": [
+        "panel.core.invoke(\"market.refresh\", \"refresh\", {})"
+      ]
+    },
+    {
+      "id": "plugin.install",
+      "title": "Install a plugin",
+      "description": "Install a plugin from a market source with signature and manifest verification.",
+      "risk": "high",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64",
+        "windows/amd64"
+      ],
+      "requires_confirmation": true,
+      "operations": [
+        {
+          "name": "install",
+          "description": "Install a plugin version.",
+          "args_schema": {
+            "type": "object",
+            "properties": {
+              "plugin_id": {
+                "type": "string"
+              },
+              "version": {
+                "type": "string"
+              },
+              "approve_capabilities": {
+                "type": "array"
+              }
+            },
+            "required": [
+              "plugin_id"
+            ],
+            "additionalProperties": false
+          },
+          "returns": "map",
+          "example_args": {
+            "plugin_id": "web.nginx-manager",
+            "version": "1.0.0"
+          },
+          "errors": [
+            "CAPABILITY_DENIED",
+            "CHECKSUM_MISMATCH",
+            "PLUGIN_SIGNATURE_INVALID",
+            "PLUGIN_INCOMPATIBLE",
+            "CONFLICT"
+          ]
+        }
+      ],
+      "examples": [
+        "panel.core.invoke(\"plugin.install\", \"install\", {\"plugin_id\": \"web.nginx-manager\"})"
+      ]
+    },
+    {
+      "id": "plugin.update",
+      "title": "Update or roll back a plugin",
+      "description": "Switch a plugin to another installed version or roll back to the previous version.",
+      "risk": "high",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64",
+        "windows/amd64"
+      ],
+      "requires_confirmation": true,
+      "operations": [
+        {
+          "name": "update",
+          "description": "Update a plugin to a version.",
+          "args_schema": {
+            "type": "object",
+            "properties": {
+              "plugin_id": {
+                "type": "string"
+              },
+              "version": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "plugin_id"
+            ],
+            "additionalProperties": false
+          },
+          "returns": "map",
+          "example_args": {
+            "plugin_id": "web.nginx-manager",
+            "version": "1.2.0"
+          },
+          "errors": [
+            "CAPABILITY_DENIED",
+            "NOT_FOUND",
+            "PLUGIN_SIGNATURE_INVALID",
+            "CONFLICT"
+          ]
+        },
+        {
+          "name": "rollback",
+          "description": "Roll a plugin back to its previous version.",
+          "args_schema": {
+            "type": "object",
+            "properties": {
+              "plugin_id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "plugin_id"
+            ],
+            "additionalProperties": false
+          },
+          "returns": "map",
+          "example_args": {
+            "plugin_id": "web.nginx-manager"
+          },
+          "errors": [
+            "CAPABILITY_DENIED",
+            "NOT_FOUND",
+            "ROLLBACK_FAILED"
+          ]
+        },
+        {
+          "name": "enable",
+          "description": "Enable an installed plugin.",
+          "args_schema": {
+            "type": "object",
+            "properties": {
+              "plugin_id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "plugin_id"
+            ],
+            "additionalProperties": false
+          },
+          "returns": "map",
+          "example_args": {
+            "plugin_id": "web.nginx-manager"
+          },
+          "errors": [
+            "CAPABILITY_DENIED",
+            "NOT_FOUND",
+            "CONFLICT"
+          ]
+        },
+        {
+          "name": "disable",
+          "description": "Disable an installed plugin.",
+          "args_schema": {
+            "type": "object",
+            "properties": {
+              "plugin_id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "plugin_id"
+            ],
+            "additionalProperties": false
+          },
+          "returns": "map",
+          "example_args": {
+            "plugin_id": "web.nginx-manager"
+          },
+          "errors": [
+            "CAPABILITY_DENIED",
+            "NOT_FOUND",
+            "CONFLICT"
+          ]
+        }
+      ],
+      "examples": [
+        "panel.core.invoke(\"plugin.update\", \"rollback\", {\"plugin_id\": \"web.nginx-manager\"})"
+      ]
+    },
+    {
+      "id": "plugin.read",
+      "title": "Read plugins",
+      "description": "List installed plugins and read one plugin record.",
+      "risk": "low",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64",
+        "windows/amd64"
+      ],
+      "requires_confirmation": false,
+      "operations": [
+        {
+          "name": "list",
+          "description": "List installed plugins.",
+          "args_schema": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": false
+          },
+          "returns": "list",
+          "example_args": {},
+          "errors": [
+            "CAPABILITY_DENIED"
+          ]
+        },
+        {
+          "name": "get",
+          "description": "Read one installed plugin.",
+          "args_schema": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id"
+            ],
+            "additionalProperties": false
+          },
+          "returns": "map",
+          "example_args": {
+            "id": "web.nginx-manager"
+          },
+          "errors": [
+            "CAPABILITY_DENIED",
+            "NOT_FOUND"
+          ]
+        }
+      ],
+      "examples": [
+        "panel.core.invoke(\"plugin.read\", \"list\", {})"
+      ]
+    },
+    {
+      "id": "update.read",
+      "title": "Check panel updates",
+      "description": "Check whether a signed panel update is available.",
+      "risk": "low",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64",
+        "windows/amd64"
+      ],
+      "requires_confirmation": false,
+      "operations": [
+        {
+          "name": "check",
+          "description": "Return current update availability.",
+          "args_schema": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": false
+          },
+          "returns": "map",
+          "example_args": {},
+          "errors": [
+            "CAPABILITY_DENIED",
+            "DOWNLOAD_FAILED"
+          ]
+        }
+      ],
+      "examples": [
+        "panel.core.invoke(\"update.read\", \"check\", {})"
+      ]
+    },
+    {
+      "id": "update.apply",
+      "title": "Apply a panel update",
+      "description": "Download, verify, stage and apply a signed panel update with rollback on failure.",
+      "risk": "high",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64",
+        "windows/amd64"
+      ],
+      "requires_confirmation": true,
+      "operations": [
+        {
+          "name": "apply",
+          "description": "Apply a panel version.",
+          "args_schema": {
+            "type": "object",
+            "properties": {
+              "version": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "version"
+            ],
+            "additionalProperties": false
+          },
+          "returns": "map",
+          "example_args": {
+            "version": "1.2.0"
+          },
+          "errors": [
+            "CAPABILITY_DENIED",
+            "CHECKSUM_MISMATCH",
+            "UPDATE_FAILED",
+            "CONFLICT"
+          ]
+        }
+      ],
+      "examples": [
+        "panel.core.invoke(\"update.apply\", \"apply\", {\"version\": \"1.2.0\"})"
+      ]
+    }
+  ]
+}

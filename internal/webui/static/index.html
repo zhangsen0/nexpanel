@@ -1,0 +1,233 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <meta name="referrer" content="no-referrer">
+  <meta name="description" content="NexPanel 主机管理面板">
+  <title>NexPanel 管理面板</title>
+  <link rel="stylesheet" href="/static/panel.css">
+</head>
+<body>
+
+<div id="boot-splash" class="boot-splash" role="status" aria-live="polite">
+  <div class="boot-brand">
+    <span class="brand-badge" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17V7l10 10V7"/></svg>
+    </span>
+    <span class="boot-brand-name">NexPanel</span>
+  </div>
+  <div class="spinner" aria-hidden="true"></div>
+  <p class="muted boot-text">正在连接管理面板…</p>
+</div>
+
+<section id="login-view" class="login-view hidden" aria-labelledby="login-title">
+  <div class="login-art" aria-hidden="true">
+    <div class="login-art-grid"></div>
+    <div class="login-art-content">
+      <div class="login-art-brand">
+        <span class="brand-badge light" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17V7l10 10V7"/></svg>
+        </span>
+        <span>NexPanel</span>
+      </div>
+      <h2 class="login-art-title">让主机管理<br>更轻盈、更清晰</h2>
+      <p class="login-art-desc">统一管理站点、文件、进程、服务、任务与插件，所有操作可追踪、可审计。</p>
+      <ul class="login-art-points">
+        <li><span class="login-art-check">✓</span>极小内存占用，单文件部署</li>
+        <li><span class="login-art-check">✓</span>插件隔离运行，权限按需授予</li>
+        <li><span class="login-art-check">✓</span>跨平台兼容 Linux 与 Windows</li>
+      </ul>
+      <div class="login-art-mock">
+        <div class="mock-window">
+          <div class="mock-dot-row"><span></span><span></span><span></span></div>
+          <div class="mock-body">
+            <div class="mock-side"><span></span><span></span><span></span><span></span><span></span></div>
+            <div class="mock-main">
+              <div class="mock-cards"><span></span><span></span><span></span></div>
+              <div class="mock-chart"><i style="height:34%"></i><i style="height:58%"></i><i style="height:42%"></i><i style="height:76%"></i><i style="height:52%"></i><i style="height:88%"></i><i style="height:64%"></i><i style="height:72%"></i></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="login-panel">
+    <div class="login-card">
+      <div class="login-mobile-brand">
+        <span class="brand-badge" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17V7l10 10V7"/></svg>
+        </span>
+        <span>NexPanel</span>
+      </div>
+      <h1 id="login-title">登录管理面板</h1>
+      <p class="login-sub">使用管理员账户登录，管理主机、插件与任务。</p>
+
+      <div id="login-alert" class="login-alert" role="alert" hidden></div>
+
+      <form id="login-form" novalidate>
+        <label class="field" for="login-username">
+          <span class="field-label">用户名</span>
+          <input class="input" id="login-username" name="username" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="128" required placeholder="请输入用户名">
+        </label>
+        <label class="field" for="login-password">
+          <span class="field-label">密码</span>
+          <span class="password-wrap">
+            <input class="input" id="login-password" name="password" type="password" autocomplete="current-password" maxlength="1024" required placeholder="请输入密码">
+            <button type="button" class="password-toggle" id="login-password-toggle" aria-label="显示密码" aria-pressed="false">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>
+            </button>
+          </span>
+        </label>
+        <button class="btn primary lg block" id="login-submit" type="submit">
+          <span class="btn-label">登录</span>
+        </button>
+      </form>
+
+      <div id="bootstrap-hint" class="bootstrap-hint" hidden>
+        <div class="bootstrap-hint-title">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v5"/><path d="M12 16h.01"/></svg>
+          首次使用？
+        </div>
+        <p>面板没有默认账号。请先在服务器上通过命令行创建管理员，例如：</p>
+        <code>nexpanel user create --role owner</code>
+        <p>或启动时使用 <code>paneld --bootstrap-token-file</code> 提供的一次性引导令牌后，再使用该账户登录。</p>
+      </div>
+
+      <p class="login-foot muted">NexPanel · 轻量、跨平台的主机管理面板</p>
+    </div>
+  </div>
+</section>
+
+<div id="app-view" class="app hidden">
+  <header class="topbar">
+    <button class="icon-btn mobile-nav-btn" id="btn-mobile-nav" type="button" aria-label="打开导航" aria-controls="sidebar" aria-expanded="false">
+      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16"/><path d="M4 12h16"/><path d="M4 18h16"/></svg>
+    </button>
+
+    <a class="brand" href="#/" aria-label="NexPanel 首页">
+      <span class="brand-badge" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17V7l10 10V7"/></svg>
+      </span>
+      <span class="brand-name">NexPanel</span>
+    </a>
+
+    <span class="host-chip" id="host-chip" title="当前主机" hidden>
+      <span class="host-dot" aria-hidden="true"></span>
+      <span id="host-name"></span>
+    </span>
+
+    <button class="search-trigger" id="btn-search" type="button" aria-label="搜索菜单" aria-haspopup="dialog">
+      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.2-3.2"/></svg>
+      <span class="search-trigger-text">搜索菜单、插件或页面…</span>
+      <kbd class="search-kbd">Ctrl K</kbd>
+    </button>
+
+    <div class="topbar-actions">
+      <button class="icon-btn task-indicator" id="btn-tasks" type="button" aria-label="任务中心" title="任务中心">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h4l2.5 7 5-14L17 12h4"/></svg>
+        <span class="indicator-badge" id="task-count" hidden>0</span>
+        <span class="indicator-dot" id="sse-dot" title="事件流连接状态" aria-hidden="true"></span>
+      </button>
+      <button class="icon-btn" id="btn-notifications" type="button" aria-label="通知" aria-haspopup="dialog" aria-expanded="false" title="通知">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"/><path d="M10.3 21a2 2 0 0 0 3.4 0"/></svg>
+        <span class="indicator-badge danger" id="notif-count" hidden>0</span>
+      </button>
+      <button class="icon-btn" id="btn-theme" type="button" aria-label="切换深色模式" title="切换主题"></button>
+      <div class="user-menu-wrap">
+        <button class="user-menu-btn" id="btn-user-menu" type="button" aria-haspopup="menu" aria-expanded="false">
+          <span class="avatar" id="user-avatar" aria-hidden="true">N</span>
+          <span class="user-menu-name" id="user-name">未登录</span>
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+        </button>
+        <div class="dropdown" id="user-dropdown" role="menu" aria-label="账户菜单" hidden>
+          <div class="dropdown-head">
+            <span class="avatar lg" id="user-avatar-lg" aria-hidden="true">N</span>
+            <div class="dropdown-id">
+              <div class="dropdown-name" id="user-name-lg"></div>
+              <div class="dropdown-role" id="user-role"></div>
+            </div>
+          </div>
+          <div class="dropdown-sep" role="separator"></div>
+          <a class="dropdown-item" id="user-settings-link" href="#/settings" role="menuitem">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/></svg>
+            系统设置
+          </a>
+          <div class="dropdown-sep" role="separator"></div>
+          <button class="dropdown-item danger" id="btn-logout" type="button" role="menuitem">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/></svg>
+            退出登录
+          </button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <div class="workspace">
+    <div class="sidebar-backdrop" id="sidebar-backdrop" hidden></div>
+    <aside class="sidebar" id="sidebar" aria-label="主导航">
+      <nav class="nav" id="nav-root" aria-label="功能导航">
+        <div class="nav-loading" role="status">
+          <div class="skeleton-line"></div>
+          <div class="skeleton-line short"></div>
+          <div class="skeleton-line"></div>
+          <div class="skeleton-line medium"></div>
+        </div>
+      </nav>
+      <div class="sidebar-foot">
+        <span class="sidebar-version" id="sidebar-version">NexPanel</span>
+        <button class="sidebar-collapse" id="btn-collapse-sidebar" type="button" aria-label="收起侧边栏" aria-pressed="false" title="收起侧边栏">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m11 17-5-5 5-5"/><path d="m18 17-5-5 5-5"/></svg>
+        </button>
+      </div>
+    </aside>
+
+    <div class="content-wrap">
+      <div class="tabs-bar" id="tabs-bar" role="tablist" aria-label="已打开的页面"></div>
+      <div class="main" id="main">
+        <div class="crumbs" id="crumbs" role="navigation" aria-label="面包屑"></div>
+        <div id="page-root" class="page-root" aria-live="off">
+          <div class="page-loading" role="status"><div class="spinner"></div><span>正在加载…</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="notifications-panel" id="notifications-panel" role="dialog" aria-label="通知" hidden>
+    <div class="panel-head">
+      <h2>通知</h2>
+      <button class="btn ghost sm" id="btn-clear-notifications" type="button">清空</button>
+    </div>
+    <div class="notifications-list" id="notifications-list"></div>
+  </div>
+</div>
+
+<dialog id="palette" class="palette" aria-label="菜单搜索">
+  <div class="palette-inner">
+    <div class="palette-head">
+      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.2-3.2"/></svg>
+      <input id="palette-input" class="palette-input" type="text" autocomplete="off" spellcheck="false" placeholder="搜索菜单、插件或页面…" aria-label="搜索菜单" aria-controls="palette-list" aria-autocomplete="list">
+      <button class="icon-btn sm" id="palette-close" type="button" aria-label="关闭搜索">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+    </div>
+    <div class="palette-list" id="palette-list" role="listbox" aria-label="搜索结果"></div>
+    <div class="palette-foot" aria-hidden="true">
+      <span><kbd>↑</kbd><kbd>↓</kbd> 选择</span>
+      <span><kbd>Enter</kbd> 打开</span>
+      <span><kbd>Esc</kbd> 关闭</span>
+    </div>
+  </div>
+</dialog>
+
+<div id="toasts" class="toasts" aria-live="polite" aria-atomic="false"></div>
+
+<noscript>
+  <div class="noscript">NexPanel 管理面板需要启用 JavaScript 才能使用。</div>
+</noscript>
+
+<script src="/static/panel.js"></script>
+</body>
+</html>

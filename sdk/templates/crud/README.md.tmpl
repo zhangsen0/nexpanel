@@ -1,0 +1,17 @@
+# __PLUGIN_NAME__
+
+`__PLUGIN_ID__` 插件，由 NexPanel SDK 的 `crud` 模板创建。它展示配置记录的列表、保存和删除。
+
+## 数据
+
+模板只使用 `panel.storage.get/put`，核心会自动将命名空间改写为
+`plugin.__PLUGIN_ID__.crud`，因此无需申请系统能力。
+
+## 开发命令
+
+```bash
+nexpanel plugin test
+nexpanel plugin dev
+nexpanel plugin build
+nexpanel plugin validate dist/__PLUGIN_ID__-__PLUGIN_VERSION__.nxp
+```

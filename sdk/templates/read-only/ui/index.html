@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>__PLUGIN_NAME__</title>
+  <style>
+    body { margin: 0; padding: 24px; font-family: system-ui, sans-serif; color: #1f2937; background: #f8fafc; }
+    main { max-width: 860px; margin: 0 auto; }
+    h1 { font-size: 20px; margin: 0 0 16px; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
+    .card { background: #fff; border: 1px solid #e2e8f0; border-radius: 10px; padding: 16px; }
+    .card h2 { font-size: 14px; color: #64748b; margin: 0 0 8px; }
+    pre { margin: 0; white-space: pre-wrap; word-break: break-word; font-size: 12px; }
+    button { border: 0; border-radius: 6px; padding: 8px 14px; background: #2563eb; color: #fff; cursor: pointer; margin-bottom: 16px; }
+    .error { color: #b91c1c; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>__PLUGIN_NAME__</h1>
+    <button id="refresh" type="button">刷新状态</button>
+    <div class="grid">
+      <section class="card"><h2>系统身份</h2><pre id="identity">—</pre></section>
+      <section class="card"><h2>系统指标</h2><pre id="metrics">—</pre></section>
+    </div>
+  </main>
+  <script src="/static/plugin-bridge.js"></script>
+  <script>
+    async function refresh() {
+      const identity = document.getElementById("identity");
+      const metrics = document.getElementById("metrics");
+      identity.textContent = "加载中…";
+      metrics.textContent = "加载中…";
+      try {
+        const result = await NexPanel.invoke("overview", {});
+        const data = result.data;
+        identity.textContent = JSON.stringify(data.identity, null, 2);
+        metrics.textContent = JSON.stringify(data.metrics, null, 2);
+      } catch (err) {
+        identity.textContent = "错误: " + err.message;
+        identity.className = "error";
+        metrics.textContent = "—";
+      }
+    }
+    document.getElementById("refresh").addEventListener("click", refresh);
+    refresh();
+  </script>
+</body>
+</html>

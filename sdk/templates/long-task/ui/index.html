@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>__PLUGIN_NAME__</title>
+  <style>
+    body { margin: 0; padding: 24px; font-family: system-ui, sans-serif; color: #1f2937; background: #f8fafc; }
+    main { max-width: 900px; margin: 0 auto; }
+    h1 { font-size: 20px; margin: 0 0 16px; }
+    .row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+    input { border: 1px solid #cbd5e1; border-radius: 6px; padding: 8px 10px; font: inherit; }
+    button { border: 0; border-radius: 6px; padding: 8px 14px; background: #2563eb; color: #fff; cursor: pointer; font: inherit; }
+    button.danger { background: #dc2626; }
+    pre { background: #0f172a; color: #e2e8f0; padding: 16px; border-radius: 8px; overflow: auto; min-height: 140px; white-space: pre-wrap; }
+    .error { color: #b91c1c; }
+    h2 { font-size: 15px; margin: 18px 0 8px; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>__PLUGIN_NAME__</h1>
+    <div class="row">
+      <button id="refresh" type="button">刷新任务列表</button>
+    </div>
+    <pre id="tasks">—</pre>
+    <h2>任务详情 / 日志</h2>
+    <div class="row">
+      <input id="id" placeholder="任务 ID" required>
+      <button id="get" type="button">查看任务</button>
+      <button id="logs" type="button">查看日志</button>
+      <button id="cancel" type="button" class="danger">取消任务</button>
+    </div>
+    <p id="status" class="error"></p>
+    <pre id="detail">—</pre>
+  </main>
+  <script src="/static/plugin-bridge.js"></script>
+  <script>
+    const tasks = document.getElementById("tasks");
+    const detail = document.getElementById("detail");
+    const status = document.getElementById("status");
+    async function call(method, args, target) {
+      status.textContent = "";
+      target.textContent = "加载中…";
+      try {
+        const result = await NexPanel.invoke(method, args);
+        target.textContent = JSON.stringify(result.data, null, 2);
+      } catch (err) {
+        target.textContent = "错误: " + err.message;
+      }
+    }
+    document.getElementById("refresh").addEventListener("click", () => call("list_tasks", {}, tasks));
+    document.getElementById("get").addEventListener("click", () => call("get_task", { id: document.getElementById("id").value }, detail));
+    document.getElementById("logs").addEventListener("click", () => call("task_logs", { id: document.getElementById("id").value }, detail));
+    document.getElementById("cancel").addEventListener("click", async () => {
+      const id = document.getElementById("id").value;
+      if (!id || !confirm("确认取消任务 " + id + "？")) return;
+      await call("cancel_task", { id }, detail);
+    });
+    call("list_tasks", {}, tasks);
+  </script>
+</body>
+</html>

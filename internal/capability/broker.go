@@ -1,0 +1,587 @@
+// Package capability is the policy-enforcing bridge between plugin host
+// calls and concrete core/OS operations. It checks plugin approvals, user
+// capabilities and path roots on every call.
+package capability
+
+import (
+	"bytes"
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"io"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/zhangsen0/nexpanel/internal/errs"
+	"github.com/zhangsen0/nexpanel/internal/jobs"
+	"github.com/zhangsen0/nexpanel/internal/osadapter"
+	"github.com/zhangsen0/nexpanel/internal/rbac"
+	"github.com/zhangsen0/nexpanel/internal/storage"
+)
+
+// Context is the immutable security snapshot for one host call. It is created
+// by the core from the authenticated session and manifest, never by a plugin.
+type Context struct {
+	PluginID     string
+	PluginVer    string
+	UserID       string
+	Role         rbac.Role
+	RequestID    string
+	Capabilities map[string]bool // current user capabilities
+	ApprovedCaps map[string]bool // admin-approved capabilities for this plugin
+}
+
+type PluginOps interface {
+	List(ctx context.Context) (any, *errs.Error)
+	Get(ctx context.Context, id string) (any, *errs.Error)
+	Rollback(ctx context.Context, sc Context, id string) (any, *errs.Error)
+	SetEnabled(ctx context.Context, sc Context, id string, enabled bool) (any, *errs.Error)
+	Remove(ctx context.Context, id string) (any, *errs.Error)
+}
+
+type MarketOps interface {
+	Sources(ctx context.Context) (any, *errs.Error)
+	Plugins(ctx context.Context) (any, *errs.Error)
+	Refresh(ctx context.Context, sourceID string) (any, *errs.Error)
+	AddSource(ctx context.Context, raw map[string]any) (any, *errs.Error)
+	RemoveSource(ctx context.Context, id string) (any, *errs.Error)
+	Install(ctx context.Context, sc Context, pluginID, version string, approve []string) (any, *errs.Error)
+}
+
+type UpdateOps interface {
+	Check(ctx context.Context) (any, *errs.Error)
+	Apply(ctx context.Context, version string) (any, *errs.Error)
+}
+
+type Broker struct {
+	Adapter osadapter.Adapter
+	Store   *storage.Store
+	Jobs    *jobs.Manager
+	Plugins PluginOps
+	Market  MarketOps
+	Updates UpdateOps
+	// FileRoots maps plugin id to approved filesystem roots. Empty means no
+	// filesystem capability for that plugin.
+	FileRoots           map[string][]string
+	AllowPackageInstall bool
+	MaxFileReadBytes    int64
+	MaxFileWriteBytes   int64
+}
+
+func (b *Broker) defaults() {
+	if b.MaxFileReadBytes <= 0 || b.MaxFileReadBytes > 4*1024*1024 {
+		b.MaxFileReadBytes = 4 * 1024 * 1024
+	}
+	if b.MaxFileWriteBytes <= 0 || b.MaxFileWriteBytes > 4*1024*1024 {
+		b.MaxFileWriteBytes = 4 * 1024 * 1024
+	}
+}
+
+// Invoke dispatches one capability/operation pair after authorization.
+func (b *Broker) Invoke(ctx context.Context, sc Context, capability, operation string, args map[string]any) (any, *errs.Error) {
+	b.defaults()
+	if args == nil {
+		args = map[string]any{}
+	}
+	if !rbac.IsKnown(capability) {
+		return nil, errs.New(errs.CapabilityDenied, "未知的核心能力: "+capability)
+	}
+	if !sc.ApprovedCaps[capability] {
+		return nil, errs.New(errs.CapabilityDenied, "当前插件未获得此操作权限")
+	}
+	if !sc.Capabilities[capability] {
+		return nil, errs.New(errs.PermissionDenied, "当前用户没有该操作权限")
+	}
+	if b.Adapter == nil {
+		return nil, errs.New(errs.Unsupported, "没有可用的系统适配器")
+	}
+	switch capability {
+	case "system.info.read":
+		return b.Adapter.Identity(ctx)
+	case "system.metrics.read":
+		return b.Adapter.Metrics(ctx)
+	case "system.process.read":
+		return b.Adapter.ProcessList(ctx, osadapter.ProcessFilter{
+			Query: stringArg(args, "query", ""), Limit: intArg(args, "limit", 100),
+		})
+	case "system.process.signal":
+		pid := intArg(args, "pid", 0)
+		if pid <= 0 {
+			return nil, errs.Invalid("pid 无效")
+		}
+		sig := stringArg(args, "signal", "TERM")
+		if err := b.Adapter.ProcessSignal(ctx, pid, sig); err != nil {
+			return nil, err
+		}
+		return map[string]any{"pid": pid, "signal": sig, "ok": true}, nil
+	case "system.service.read":
+		return b.Adapter.ServiceList(ctx)
+	case "system.service.control":
+		name := stringArg(args, "name", "")
+		action := stringArg(args, "action", "")
+		if name == "" || action == "" {
+			return nil, errs.Invalid("服务名和操作不能为空")
+		}
+		if err := b.Adapter.ServiceControl(ctx, name, action); err != nil {
+			return nil, err
+		}
+		return map[string]any{"name": name, "action": action, "ok": true}, nil
+	case "system.network.read":
+		switch operation {
+		case "interfaces", "":
+			return b.Adapter.NetworkInterfaces(ctx)
+		case "routes":
+			return b.Adapter.NetworkRoutes(ctx)
+		default:
+			return nil, errs.Invalid("未知网络读取操作")
+		}
+	case "system.network.apply":
+		var plan osadapter.NetworkPlan
+		if err := decodeArg(args, "plan", &plan); err != nil {
+			return nil, err
+		}
+		return b.Adapter.NetworkApply(ctx, plan)
+	case "system.firewall.read":
+		return b.Adapter.FirewallStatus(ctx)
+	case "system.firewall.apply":
+		var rules osadapter.FirewallRuleset
+		if err := decodeArg(args, "rules", &rules); err != nil {
+			return nil, err
+		}
+		return b.Adapter.FirewallApply(ctx, rules)
+	case "package.query":
+		name := stringArg(args, "name", "")
+		if name == "" {
+			return nil, errs.Invalid("包名不能为空")
+		}
+		return b.Adapter.PackageQuery(ctx, name)
+	case "package.install":
+		if !b.AllowPackageInstall {
+			return nil, errs.New(errs.Unsupported, "管理员未启用软件安装能力")
+		}
+		name := stringArg(args, "name", "")
+		if name == "" {
+			return nil, errs.Invalid("包名不能为空")
+		}
+		return b.Adapter.PackageInstall(ctx, name)
+	case "filesystem.list", "filesystem.read", "filesystem.write", "filesystem.mkdir",
+		"filesystem.delete", "filesystem.rename":
+		return b.filesystem(ctx, sc, capability, operation, args)
+	case "tasks.read":
+		return b.tasksRead(ctx, operation, args)
+	case "tasks.cancel":
+		if b.Jobs == nil {
+			return nil, errs.New(errs.Unsupported, "任务系统不可用")
+		}
+		id := stringArg(args, "id", "")
+		if id == "" {
+			return nil, errs.Invalid("任务 ID 不能为空")
+		}
+		if err := b.Jobs.Cancel(id); err != nil {
+			return nil, errs.Wrap(err)
+		}
+		return map[string]any{"id": id, "cancelled": true}, nil
+	case "market.read":
+		if b.Market == nil {
+			return nil, errs.New(errs.Unsupported, "市场不可用")
+		}
+		switch operation {
+		case "sources", "":
+			return b.Market.Sources(ctx)
+		case "plugins":
+			return b.Market.Plugins(ctx)
+		default:
+			return nil, errs.Invalid("未知市场读取操作")
+		}
+	case "market.manage":
+		if b.Market == nil {
+			return nil, errs.New(errs.Unsupported, "市场不可用")
+		}
+		switch operation {
+		case "add_source":
+			raw, _ := args["source"].(map[string]any)
+			if raw == nil {
+				return nil, errs.Invalid("缺少 source")
+			}
+			return b.Market.AddSource(ctx, raw)
+		case "remove_source":
+			return b.Market.RemoveSource(ctx, stringArg(args, "id", ""))
+		default:
+			return nil, errs.Invalid("未知市场管理操作")
+		}
+	case "market.refresh":
+		if b.Market == nil {
+			return nil, errs.New(errs.Unsupported, "市场不可用")
+		}
+		return b.Market.Refresh(ctx, stringArg(args, "source_id", ""))
+	case "plugin.read":
+		if b.Plugins == nil {
+			return nil, errs.New(errs.Unsupported, "插件管理不可用")
+		}
+		switch operation {
+		case "list", "":
+			return b.Plugins.List(ctx)
+		case "get":
+			return b.Plugins.Get(ctx, stringArg(args, "id", ""))
+		default:
+			return nil, errs.Invalid("未知插件读取操作")
+		}
+	case "plugin.install":
+		if b.Market == nil {
+			return nil, errs.New(errs.Unsupported, "市场不可用")
+		}
+		approve := stringSliceArg(args, "approve_capabilities")
+		return b.Market.Install(ctx, sc, stringArg(args, "plugin_id", ""), stringArg(args, "version", ""), approve)
+	case "plugin.update":
+		switch operation {
+		case "update":
+			if b.Market == nil {
+				return nil, errs.New(errs.Unsupported, "市场不可用")
+			}
+			return b.Market.Install(ctx, sc, stringArg(args, "plugin_id", ""), stringArg(args, "version", ""), stringSliceArg(args, "approve_capabilities"))
+		case "rollback":
+			if b.Plugins == nil {
+				return nil, errs.New(errs.Unsupported, "插件管理不可用")
+			}
+			return b.Plugins.Rollback(ctx, sc, stringArg(args, "plugin_id", ""))
+		case "enable":
+			if b.Plugins == nil {
+				return nil, errs.New(errs.Unsupported, "插件管理不可用")
+			}
+			return b.Plugins.SetEnabled(ctx, sc, stringArg(args, "plugin_id", ""), true)
+		case "disable":
+			if b.Plugins == nil {
+				return nil, errs.New(errs.Unsupported, "插件管理不可用")
+			}
+			return b.Plugins.SetEnabled(ctx, sc, stringArg(args, "plugin_id", ""), false)
+		default:
+			return nil, errs.Invalid("未知插件更新操作")
+		}
+	case "update.read":
+		if b.Updates == nil {
+			return nil, errs.New(errs.Unsupported, "更新器不可用")
+		}
+		return b.Updates.Check(ctx)
+	case "update.apply":
+		if b.Updates == nil {
+			return nil, errs.New(errs.Unsupported, "更新器不可用")
+		}
+		return b.Updates.Apply(ctx, stringArg(args, "version", ""))
+	default:
+		return nil, errs.New(errs.Unsupported, "不支持的插件能力: "+capability)
+	}
+}
+
+func (b *Broker) tasksRead(ctx context.Context, operation string, args map[string]any) (any, *errs.Error) {
+	if b.Jobs == nil {
+		return nil, errs.New(errs.Unsupported, "任务系统不可用")
+	}
+	switch operation {
+	case "list", "":
+		items, err := b.Jobs.List(intArg(args, "limit", 100))
+		if err != nil {
+			return nil, errs.Wrap(err)
+		}
+		return items, nil
+	case "get":
+		id := stringArg(args, "id", "")
+		if id == "" {
+			return nil, errs.Invalid("任务 ID 不能为空")
+		}
+		item, err := b.Jobs.Get(id)
+		if err != nil {
+			return nil, errs.Wrap(err)
+		}
+		return item, nil
+	case "logs":
+		id := stringArg(args, "id", "")
+		if id == "" {
+			return nil, errs.Invalid("任务 ID 不能为空")
+		}
+		off := int64(intArg(args, "offset", 0))
+		if off < 0 {
+			off = 0
+		}
+		lim := int64(intArg(args, "limit", 64*1024))
+		if lim <= 0 || lim > 1024*1024 {
+			lim = 64 * 1024
+		}
+		data, err := b.Jobs.Logs(id, off, lim)
+		if err != nil {
+			return nil, errs.Wrap(err)
+		}
+		return map[string]any{"id": id, "offset": off, "content": string(data)}, nil
+	default:
+		return nil, errs.Invalid("未知任务读取操作")
+	}
+}
+
+func (b *Broker) filesystem(ctx context.Context, sc Context, capability, operation string, args map[string]any) (any, *errs.Error) {
+	roots := b.FileRoots[sc.PluginID]
+	if len(roots) == 0 {
+		return nil, errs.New(errs.CapabilityDenied, "当前插件未获得文件系统根目录授权")
+	}
+	path := stringArg(args, "path", "")
+	if path == "" {
+		return nil, errs.Invalid("path 不能为空")
+	}
+	clean, err := b.authorizePath(roots, path, capability == "filesystem.write" || capability == "filesystem.mkdir" || capability == "filesystem.delete" || capability == "filesystem.rename")
+	if err != nil {
+		return nil, err
+	}
+	switch capability {
+	case "filesystem.list":
+		return b.Adapter.FilesystemList(ctx, clean)
+	case "filesystem.read":
+		offset := int64(intArg(args, "offset", 0))
+		if offset < 0 {
+			return nil, errs.Invalid("offset 无效")
+		}
+		length := int64(intArg(args, "length", int(b.MaxFileReadBytes)))
+		if length <= 0 || length > b.MaxFileReadBytes {
+			length = b.MaxFileReadBytes
+		}
+		st, ferr := b.Adapter.FilesystemStat(ctx, clean)
+		if ferr != nil {
+			return nil, ferr
+		}
+		rc, rerr := b.Adapter.FilesystemRead(ctx, clean, offset, length)
+		if rerr != nil {
+			return nil, rerr
+		}
+		defer rc.Close()
+		data, rerr2 := io.ReadAll(io.LimitReader(rc, length))
+		if rerr2 != nil {
+			return nil, errs.New(errs.OSOperationFailed, "读取文件失败")
+		}
+		out := map[string]any{
+			"path": clean, "offset": offset, "read_bytes": len(data), "size": st.Size,
+			"truncated": offset+int64(len(data)) < st.Size,
+		}
+		if utf8.Valid(data) {
+			out["encoding"] = "utf-8"
+			out["content"] = string(data)
+		} else {
+			out["encoding"] = "base64"
+			out["content"] = base64.StdEncoding.EncodeToString(data)
+		}
+		return out, nil
+	case "filesystem.write":
+		var data []byte
+		if enc := stringArg(args, "encoding", ""); enc == "base64" || args["data_base64"] != nil {
+			s := stringArg(args, "data_base64", stringArg(args, "content", stringArg(args, "data", "")))
+			d, derr := base64.StdEncoding.DecodeString(s)
+			if derr != nil {
+				return nil, errs.Invalid("data_base64 无效")
+			}
+			data = d
+		} else {
+			data = []byte(stringArg(args, "content", stringArg(args, "data", "")))
+		}
+		if int64(len(data)) > b.MaxFileWriteBytes {
+			return nil, errs.New(errs.RequestTooLarge, "写入内容超过大小限制")
+		}
+		mode := os.FileMode(intArg(args, "mode", 0o644))
+		if mode&0o7777 == 0 || mode&0o6000 != 0 {
+			mode = 0o644
+		}
+		if err := b.Adapter.FilesystemWrite(ctx, clean, bytes.NewReader(data), mode); err != nil {
+			return nil, err
+		}
+		return map[string]any{"path": clean, "bytes": len(data), "ok": true}, nil
+	case "filesystem.mkdir":
+		mode := os.FileMode(intArg(args, "mode", 0o755))
+		if mode&0o7777 == 0 || mode&0o6000 != 0 {
+			mode = 0o755
+		}
+		if err := b.Adapter.FilesystemMkdir(ctx, clean, mode); err != nil {
+			return nil, err
+		}
+		return map[string]any{"path": clean, "ok": true}, nil
+	case "filesystem.delete":
+		recursive := boolArg(args, "recursive", false)
+		if recursive && !boolArg(args, "confirm", false) {
+			return nil, errs.New(errs.InvalidArgument, "递归删除需要 confirm=true")
+		}
+		if isRootPath(roots, clean) {
+			return nil, errs.New(errs.InvalidArgument, "拒绝删除已授权根目录")
+		}
+		if err := b.Adapter.FilesystemDelete(ctx, clean, recursive); err != nil {
+			return nil, err
+		}
+		return map[string]any{"path": clean, "ok": true}, nil
+	case "filesystem.rename":
+		newPath := stringArg(args, "new_path", "")
+		if newPath == "" {
+			return nil, errs.Invalid("new_path 不能为空")
+		}
+		dest, derr := b.authorizePath(roots, newPath, true)
+		if derr != nil {
+			return nil, derr
+		}
+		if err := b.Adapter.FilesystemRename(ctx, clean, dest); err != nil {
+			return nil, err
+		}
+		return map[string]any{"path": clean, "new_path": dest, "ok": true}, nil
+	}
+	return nil, errs.New(errs.Unsupported, "不支持的文件操作")
+}
+
+// authorizePath cleans a path and verifies that it (and its symlink target)
+// stays within one of the approved roots. For non-existing write targets the
+// nearest existing ancestor is resolved.
+func (b *Broker) authorizePath(roots []string, path string, write bool) (string, *errs.Error) {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return "", errs.Invalid("路径无效")
+	}
+	abs = filepath.Clean(abs)
+	resolved := abs
+	if r, err := filepath.EvalSymlinks(abs); err == nil {
+		resolved = r
+	} else {
+		// Resolve the nearest existing ancestor so a symlinked parent cannot
+		// escape the root, while allowing new files/directories. Non-existent
+		// targets are ultimately rejected by the adapter for reads.
+		cur := abs
+		var tail []string
+		for {
+			parent := filepath.Dir(cur)
+			if parent == cur {
+				break
+			}
+			tail = append([]string{filepath.Base(cur)}, tail...)
+			cur = parent
+			if rp, err := filepath.EvalSymlinks(cur); err == nil {
+				parts := append([]string{rp}, tail...)
+				resolved = filepath.Join(parts...)
+				break
+			}
+		}
+	}
+	ok := false
+	for _, root := range roots {
+		ra, err := filepath.Abs(root)
+		if err != nil {
+			continue
+		}
+		ra = filepath.Clean(ra)
+		rr, err := filepath.EvalSymlinks(ra)
+		if err == nil {
+			ra = rr
+		}
+		if pathWithin(ra, resolved) {
+			ok = true
+			break
+		}
+	}
+	if !ok {
+		return "", errs.New(errs.CapabilityDenied, "路径不在授权根目录内")
+	}
+	return resolved, nil
+}
+
+func pathWithin(root, path string) bool {
+	rel, err := filepath.Rel(root, path)
+	if err != nil {
+		return false
+	}
+	if rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return false
+	}
+	return true
+}
+
+func isRootPath(roots []string, clean string) bool {
+	for _, r := range roots {
+		ra, err := filepath.Abs(r)
+		if err == nil && filepath.Clean(ra) == clean {
+			return true
+		}
+	}
+	return false
+}
+
+func stringArg(args map[string]any, key, def string) string {
+	v, ok := args[key]
+	if !ok || v == nil {
+		return def
+	}
+	if s, ok := v.(string); ok {
+		return s
+	}
+	return def
+}
+
+func boolArg(args map[string]any, key string, def bool) bool {
+	v, ok := args[key]
+	if !ok || v == nil {
+		return def
+	}
+	if b, ok := v.(bool); ok {
+		return b
+	}
+	return def
+}
+
+func intArg(args map[string]any, key string, def int) int {
+	v, ok := args[key]
+	if !ok || v == nil {
+		return def
+	}
+	switch n := v.(type) {
+	case int:
+		return n
+	case int64:
+		return int(n)
+	case float64:
+		return int(n)
+	case json.Number:
+		i, _ := n.Int64()
+		return int(i)
+	case string:
+		i, err := strconv.Atoi(n)
+		if err == nil {
+			return i
+		}
+	}
+	return def
+}
+
+func stringSliceArg(args map[string]any, key string) []string {
+	v, ok := args[key]
+	if !ok || v == nil {
+		return nil
+	}
+	switch xs := v.(type) {
+	case []string:
+		return append([]string(nil), xs...)
+	case []any:
+		out := make([]string, 0, len(xs))
+		for _, x := range xs {
+			if s, ok := x.(string); ok {
+				out = append(out, s)
+			}
+		}
+		return out
+	}
+	return nil
+}
+
+func decodeArg(args map[string]any, key string, dst any) *errs.Error {
+	v, ok := args[key]
+	if !ok || v == nil {
+		return errs.Invalid("缺少参数 %s", key)
+	}
+	b, err := json.Marshal(v)
+	if err != nil {
+		return errs.Invalid("参数 %s 无效", key)
+	}
+	if err := json.Unmarshal(b, dst); err != nil {
+		return errs.Invalid("参数 %s 无效", key)
+	}
+	return nil
+}

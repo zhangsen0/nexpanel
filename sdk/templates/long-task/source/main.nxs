@@ -1,0 +1,23 @@
+// Long-task template: poll task status, read bounded logs and cancel work.
+// The core scheduler owns the actual work; this plugin only reads task state.
+import panel.core
+
+export fn list_tasks(args: map) -> Result {
+    return panel.core.invoke("tasks.read", "list", {"limit": 50});
+}
+
+export fn get_task(args: map) -> Result {
+    return panel.core.invoke("tasks.read", "get", {"id": args.id});
+}
+
+export fn task_logs(args: map) -> Result {
+    return panel.core.invoke("tasks.read", "logs", {
+        "id": args.id,
+        "offset": 0,
+        "limit": 200
+    });
+}
+
+export fn cancel_task(args: map) -> Result {
+    return panel.core.invoke("tasks.cancel", "cancel", {"id": args.id});
+}

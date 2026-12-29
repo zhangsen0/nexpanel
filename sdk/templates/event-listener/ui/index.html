@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>__PLUGIN_NAME__</title>
+  <style>
+    body { margin: 0; padding: 24px; font-family: system-ui, sans-serif; color: #1f2937; background: #f8fafc; }
+    main { max-width: 820px; margin: 0 auto; }
+    h1 { font-size: 20px; margin: 0 0 16px; }
+    .row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+    input { border: 1px solid #cbd5e1; border-radius: 6px; padding: 8px 10px; font: inherit; }
+    button { border: 0; border-radius: 6px; padding: 8px 14px; background: #2563eb; color: #fff; cursor: pointer; font: inherit; }
+    pre { background: #0f172a; color: #e2e8f0; padding: 16px; border-radius: 8px; overflow: auto; min-height: 140px; white-space: pre-wrap; }
+    .error { color: #b91c1c; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>__PLUGIN_NAME__</h1>
+    <p>最近一次由 <code>on_event</code> 记录的事件：</p>
+    <div class="row">
+      <button id="refresh" type="button">刷新</button>
+      <input id="topic" value="demo" aria-label="事件主题">
+      <button id="simulate" type="button">模拟 on_event</button>
+    </div>
+    <p id="status" class="error"></p>
+    <pre id="out">—</pre>
+  </main>
+  <script src="/static/plugin-bridge.js"></script>
+  <script>
+    const out = document.getElementById("out");
+    const status = document.getElementById("status");
+    async function call(method, args) {
+      status.textContent = "";
+      out.textContent = "加载中…";
+      try {
+        const result = await NexPanel.invoke(method, args);
+        out.textContent = JSON.stringify(result.data, null, 2);
+      } catch (err) { out.textContent = "错误: " + err.message; }
+    }
+    document.getElementById("refresh").addEventListener("click", () => call("latest", {}));
+    document.getElementById("simulate").addEventListener("click", () => call("on_event", {
+      topic: document.getElementById("topic").value,
+      payload: { message: "hello from __PLUGIN_ID__", source: "ui" },
+      at: new Date().toISOString()
+    }));
+    call("latest", {});
+  </script>
+</body>
+</html>

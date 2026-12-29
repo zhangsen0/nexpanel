@@ -1,0 +1,44 @@
+{
+  "schema_version": 1,
+  "id": "__PLUGIN_ID__",
+  "name": "__PLUGIN_NAME_JSON__",
+  "version": "__PLUGIN_VERSION__",
+  "description": "__PLUGIN_DESCRIPTION_JSON__",
+  "vendor": "__PLUGIN_VENDOR_JSON__",
+  "api_version": "1",
+  "min_core_version": "__PLUGIN_MIN_CORE_VERSION__",
+  "platforms": ["linux/amd64", "linux/arm64", "windows/amd64"],
+  "entrypoints": {
+    "list": "list",
+    "save": "save",
+    "delete": "delete"
+  },
+  "ui": {
+    "entry": "ui/index.html",
+    "navigation": {
+      "group": {
+        "id": "plugin.__PLUGIN_ID__",
+        "title": "__PLUGIN_NAME_JSON__",
+        "icon": "settings",
+        "order": 900
+      },
+      "items": [
+        {
+          "id": "records",
+          "title": "配置管理",
+          "icon": "database",
+          "route": "main",
+          "order": 10
+        }
+      ]
+    },
+    "routes": ["main"]
+  },
+  "capabilities": [],
+  "limits": {
+    "memory_bytes": 4194304,
+    "fuel_per_call": 1000000,
+    "timeout_ms": 5000,
+    "max_output_bytes": 1048576
+  }
+}

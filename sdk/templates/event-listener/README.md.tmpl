@@ -1,0 +1,16 @@
+# __PLUGIN_NAME__
+
+`__PLUGIN_ID__` 插件，由 NexPanel SDK 的 `event-listener` 模板创建。`on_event` 是核心事件生命周期入口，接收一个 `args` map。
+
+## 权限
+
+本模板只使用插件自有 KV 存储，不申请系统能力。若需要订阅系统事件，请按需声明对应 capability 并让管理员审批。
+
+## 开发命令
+
+```bash
+nexpanel plugin test
+nexpanel plugin dev
+nexpanel plugin build
+nexpanel plugin validate dist/__PLUGIN_ID__-__PLUGIN_VERSION__.nxp
+```

@@ -1,0 +1,145 @@
+# NexPanel
+
+极低内存、跨平台、单可执行文件的 VPS 管理内核。NexPanel 把认证、权限、审计、存储、任务、市场和更新收敛到一个 Go 程序里；所有业务功能由限制字节码（NVM）插件提供，插件只能通过带权限校验的 Host API 请求系统能力。
+
+> 设计基线：[docs/architecture.md](docs/architecture.md) · 冻结接口：[docs/interfaces.md](docs/interfaces.md)
+
+![首页概览](docs/screenshots/dashboard.png)
+
+## 特性
+
+- **单二进制、零第三方 Go 依赖**：`CGO_ENABLED=0`，Go 标准库即可构建。
+- **受限 NVM 沙箱**：自研栈式字节码、静态验证、fuel/栈/内存/超时/输出限制，无 FFI、socket、进程或文件系统指令。
+- **插件即功能**：插件由 SDK 编译为 `module.nvm`，清单声明权限与一级/二级导航；安装启用后菜单自动出现。
+- **能力代理**：每次 Host API 调用都重新校验用户能力、插件已批准能力、参数和路径根目录。
+- **内嵌 WAL+Snapshot 存储**：原子批次、崩溃重放、校验和、只读损坏保护。
+- **持久任务队列**：有界队列、全局/单插件并发限制、取消、重试、分片日志、SSE。
+- **GitHub 静态市场**：两级索引、Ed25519 规范 JSON 签名、包摘要+签名校验、安全解压、安装/升级/回滚事务和离线缓存。
+- **安全下载**：HTTPS-only、重定向逐跳校验、SSRF 地址拦截、代理前缀链、显式 HTTP CONNECT 代理、流式哈希。
+- **原生界面**：无前端框架的响应式 Shell、暗/亮主题、Web Components、标签页、动态侧边栏、沙箱 iframe 插件桥。
+- **核心自更新**：签名元数据、流式下载、`--self-test`、原子替换、回滚副本、并发互斥（需服务管理器重启生效）。
+
+## 环境
+
+- 构建：Go 1.24+；目标主机不需要安装 Go。
+- 首批平台：Linux amd64/arm64、Windows amd64（Windows 目前为能力骨架，见“当前边界”）。
+
+## 快速开始
+
+```bash
+# 构建
+CGO_ENABLED=0 go build -o bin/paneld ./cmd/paneld
+CGO_ENABLED=0 go build -o bin/nexpanel ./cmd/nexpanel
+
+# 本地数据目录（也可使用默认 /etc/nexpanel + /var/lib/nexpanel）
+mkdir -p ./devdata
+cat > ./devdata/paneld.json <<'EOF'
+{
+  "listen": "127.0.0.1:7800",
+  "data_dir": "/absolute/path/to/devdata/data",
+  "log_dir": "/absolute/path/to/devdata/logs"
+}
+EOF
+
+# 创建 Owner（不提供默认账号密码）
+printf 'change-me-now\n' > ./devdata/pw
+./bin/paneld --config ./devdata/paneld.json --create-user admin --password-file ./devdata/pw
+
+# 前台启动
+./bin/paneld --config ./devdata/paneld.json
+```
+
+打开 `http://127.0.0.1:7800/`。远程监听必须同时配置 `tls_cert` 与 `tls_key`，否则核心拒绝启动；公网不会以明文暴露登录。
+
+首次安装也可以通过一次性令牌初始化：
+
+```bash
+printf 'one-time-token\n' > ./devdata/bootstrap.token
+./bin/paneld --config ./devdata/paneld.json --bootstrap-token-file ./devdata/bootstrap.token
+# 然后 POST /api/v1/auth/bootstrap {token, username, password}
+```
+
+令牌文件读取后会被删除，并在成功创建第一个 Owner 后失效。
+
+## 仓库结构
+
+```text
+cmd/paneld            核心可执行文件
+cmd/nexpanel          SDK 开发 CLI（仅开发期使用）
+internal/             核心、NVM、OS 适配器、市场、更新器、HTTP、UI 嵌入
+builtin-plugins/      随核心嵌入的 5 个插件（清单 + NexScript + module.nvm + UI）
+sdk/                  NexScript 编译器、模板、Host API schema、文档
+tools/                nxc、devhost、发布辅助工具
+examples/             示例插件项目
+docs/                 架构、冻结接口、安全说明
+tests/                集成/安全/兼容性测试入口
+updates/              签名后的核心更新元数据示例
+```
+
+## 内置插件
+
+| 插件 | 功能 | 导航 |
+|---|---|---|
+| `core.dashboard` | 身份、指标、最近任务 | 首页固定入口 |
+| `core.file-manager` | 文件浏览、读写、目录、重命名 | 文件管理 |
+| `core.process-manager` | 进程列表/信号、服务列表/控制 | 系统管理 |
+| `core.task-center` | 任务列表、详情、分页日志、取消 | 系统管理 |
+| `core.plugin-center` | 市场、已安装、更新、回滚、市场源 | 系统管理 |
+
+内置插件与市场插件走同一 Manifest、NVM、Host API 和权限代理；差异仅在内置注册表不允许卸载。
+
+## SDK
+
+```bash
+./bin/nexpanel plugin init nginx-manager --template=service-manager
+cd nginx-manager
+../bin/nexpanel plugin dev --os=linux-debian   # 本地 Mock Host，实时重载
+../bin/nexpanel plugin test
+../bin/nexpanel plugin build --release
+../bin/nexpanel plugin validate dist/nginx-manager-1.0.0.nxp
+../bin/nexpanel market prepare-publish --market=official --repository=https://github.com/you/repo
+```
+
+`nexpanel plugin dev` 默认使用确定性 Mock Host，不操作真实主机；`--real-os` 会被拒绝。开发 CLI 不会进入目标 VPS。
+
+NexScript 是开发期语言，仅支持面板插件所需的最小子集（函数、map/list/string/int、if/while、Host 调用）。完整语法与 Host API 见 [sdk/README.md](sdk/README.md)、[sdk/host_api.md](sdk/host_api.md) 与 [sdk/host-api.schema.json](sdk/host-api.schema.json)。
+
+## 市场与发布
+
+默认官方市场为 `zhangsen0/nexpanel-market`（`NexPanel` GitHub 组织名被其他账号占用，布局与架构中的 `NexPanel/nexpanel-market` 一致）。示例插件仓库为 `zhangsen0/nexpanel-plugin-hello`，包托管在静态市场仓库 `artifacts/` 下。
+
+市场仓库包含：
+
+- `index.json` 与 `signatures/index.json.sig`
+- `plugins/<id>.json` 与 `signatures/plugins/<id>/<version>.json.sig`
+- 插件 `.zip`（或 `.nxp`）包与包签名，签名载荷为规范 JSON `{"id","sha256","version"}`
+- JSON Schema 与 `scripts/validate_market.py`（GitHub Actions 执行 schema、签名、摘要、包内容校验）
+
+核心内置公钥 `nexpanel-2026`。私钥不进入仓库；本交付使用的临时发布私钥仅保存在构建环境，不随代码分发。正式上线前应替换为受保护的离线/CI 密钥并轮换。
+
+## 测试
+
+```bash
+./scripts/check-stdlib-only.sh
+go test ./...
+go vet ./...
+CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build ./cmd/paneld
+CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build ./cmd/paneld
+CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build ./cmd/paneld
+./bin/paneld --self-test
+```
+
+集成测试覆盖认证/CSRF、RBAC、插件调用、内置文件管理、权限边界、禁用内置插件、审计；市场、归档、签名、存储恢复、NVM 资源限制、OS 适配器与更新器各有单元测试。`go test -race` 需要 C 编译器；本环境未安装 gcc，因此在 CI/带 gcc 的机器上运行。
+
+## 当前边界（明确不做假成功）
+
+- Linux 的 `NetworkApply`、`FirewallApply`、`SchedulerApply` 返回 `UNSUPPORTED`，需要先完成架构要求的“临时应用→探测→确认→提交/自动回滚”事务；不会用任意命令替代。
+- Windows 适配器为可编译骨架：身份、基础文件系统、网络接口可用，进程/服务/防火墙/包管理等返回 `UNSUPPORTED`。Windows Service 安装尚未实现，当前以前台模式运行。
+- 更新器完成签名校验、下载、自检、原子替换与回滚，但不会自行重启进程；需服务管理器或管理员重启后生效。
+- `panel.jobs.enqueue` 目前仅支持立即执行；定时表达式返回 `UNSUPPORTED`，待核心调度器实现后启用。
+- 内置插件启用/禁用、安装/回滚、市场刷新/安装已实现；第三方无 UI 插件、后台事件插件可直接安装但不会出现在导航。
+- CSP 对插件 UI 采用 `sandbox allow-scripts` 与受限静态源；插件无法获得 Cookie/CSRF，所有业务调用经 Shell Bridge 和核心鉴权。
+
+## License
+
+MIT。见 [LICENSE](LICENSE)。

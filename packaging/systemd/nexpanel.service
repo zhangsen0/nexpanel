@@ -1,0 +1,25 @@
+[Unit]
+Description=NexPanel management core
+Documentation=https://github.com/zhangsen0/nexpanel
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/paneld --config /etc/nexpanel/paneld.json
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=20
+KillSignal=SIGTERM
+LimitNOFILE=8192
+# The core drops to the configured listener only; keep privileges needed for
+# the system capabilities an administrator explicitly enables.
+User=root
+Group=root
+NoNewPrivileges=false
+PrivateTmp=true
+ProtectHome=false
+ProtectSystem=false
+
+[Install]
+WantedBy=multi-user.target

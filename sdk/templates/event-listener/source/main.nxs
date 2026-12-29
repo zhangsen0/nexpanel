@@ -1,0 +1,17 @@
+// Event listener template: on_event is a lifecycle entrypoint invoked by the
+// core with one args map. It stores only plugin-owned data.
+
+export fn on_event(args: map) -> Result {
+    let entry = {
+        "topic": args.topic,
+        "payload": args.payload,
+        "at": args.at
+    };
+    panel.storage.put("events", "last", entry);
+    return {"accepted": true, "event": entry};
+}
+
+export fn latest(args: map) -> Result {
+    let last = panel.storage.get("events", "last");
+    return {"event": last};
+}
