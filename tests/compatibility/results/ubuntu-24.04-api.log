@@ -1,0 +1,15 @@
+=== doctor ubuntu
+PASS [ubuntu] doctor ok=true distro=ubuntu ubuntu 24.04 supported=22 unsupported=18
+PASS [ubuntu] bootstrap
+PASS [ubuntu] login
+PASS [ubuntu] identity distro
+PASS [ubuntu] capabilities report
+PASS [ubuntu] loopback identity capability
+PASS [ubuntu] metrics
+PASS [ubuntu] dashboard plugin
+PASS [ubuntu] process list
+PASS [ubuntu] file list
+PASS [ubuntu] file write
+PASS [ubuntu] file read
+PASS [ubuntu] file delete
+ALL PASSED [ubuntu]

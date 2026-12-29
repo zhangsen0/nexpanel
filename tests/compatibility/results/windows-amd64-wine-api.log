@@ -1,0 +1,18 @@
+PASS bootstrap
+PASS login
+PASS session
+PASS identity
+PASS capabilities windows
+PASS metrics unsupported honestly
+PASS plugins list
+PASS navigation
+PASS file list
+PASS file write
+PASS file read
+PASS file delete
+PASS process unsupported honestly
+PASS dashboard fails on unsupported metrics
+PASS tasks
+PASS users
+PASS audit
+ALL WINDOWS CHECKS PASSED

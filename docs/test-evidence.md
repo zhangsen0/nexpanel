@@ -152,3 +152,34 @@ The run produced no console errors, no failed requests and no CSP violations
 (the only observed error in an intermediate run was an expected HTTP 501 from
 the intentionally disabled update source in that test configuration).
 Screenshots are under `docs/screenshots/`.
+
+## Multi-distribution compatibility (62 test VM)
+
+The `paneld --doctor` diagnostic was added for repeatable target checks. It
+validates temporary WAL storage, NVM, embedded plugins, OS identity/capability
+detection and a loopback listener without touching production data.
+
+Target VM: x86_64, CentOS Stream 9 host, no KVM exposed. Raw doctor/API results
+are committed under
+[`tests/compatibility/results/`](../tests/compatibility/results).
+
+| Distribution / build | Doctor | Capabilities (supported / unsupported) | Live HTTP/plugin checks |
+|---|---|---:|---|
+| CentOS Stream 9 host | pass | 28 / 12 | full integration suite |
+| Ubuntu 24.04 base chroot | pass | 22 / 18 | pass |
+| Alpine 3.25.1 minirootfs (musl/BusyBox, no systemd) | pass | 17 / 23 | pass |
+| Windows amd64 PE32+ under Wine 9.0 | pass | 9 / 31 | pass (17 checks) |
+
+Alpine (the minimal Linux target) successfully started storage, NVM, all
+embedded plugins, HTTP auth and file/metrics APIs without glibc or systemd.
+Ubuntu 24.04 detected apt/SysV-style services; CentOS detected dnf/systemd.
+Unsupported firewall/network/scheduler apply capabilities were reported as
+`UNSUPPORTED` with reasons rather than faked.
+
+Windows compatibility is runtime-verified under Wine for the Go binary:
+bootstrap, login, session, identity, capabilities, file list/read/write/delete,
+task/user/audit APIs and honest `UNSUPPORTED` responses for metrics/process
+manager. Native Windows Server behavior (SCM, ACLs, firewall, native service
+installation) remains future work because the Windows adapter is a skeleton
+and the test VM has no KVM to boot a Windows VM. The Windows PE binary is
+`PE32+ x86-64` and cross-builds from the same standard-library source.

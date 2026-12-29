@@ -29,6 +29,37 @@
 
 ## 快速开始
 
+### 一键安装（默认镜像代理，安装后自启动）
+
+```bash
+curl -fsSL https://gh-proxy.org/https://raw.githubusercontent.com/zhangsen0/nexpanel/main/install.sh | sudo sh
+```
+
+脚本会：
+
+- 通过默认镜像 `https://gh-proxy.org/` 下载 `paneld` 发布包（代理失败自动回退直连）；
+- 校验 `SHA256SUMS` 并执行 `paneld --doctor`；
+- 安装到 `/usr/local/bin/paneld`，创建 `/etc/nexpanel`、`/var/lib/nexpanel`；
+- 首次安装生成随机 Owner 密码，保存到 `/root/nexpanel-initial-admin.txt`（0600）；
+- 检测到 **systemd** 时注册并启用 `nexpanel.service`，检测到 **OpenRC** 时注册 `nexpanel` 服务到 `default` runlevel，随后立即启动；
+- 默认只监听 `127.0.0.1:7800`，不会把明文登录接口暴露到公网。
+
+远程访问使用 SSH 隧道：
+
+```bash
+ssh -L 7800:127.0.0.1:7800 root@<server>
+```
+
+安装/登录后可修改初始密码。需要直连 GitHub 时使用 `NEXPANEL_MIRROR=direct`：
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/zhangsen0/nexpanel/main/install.sh | sudo sh
+```
+
+该一键脚本面向 Linux；Windows 请使用 Release 中的 `.exe`，Windows 原生服务/自启动适配仍在后续版本。
+
+### 手动安装
+
 ```bash
 # 构建
 CGO_ENABLED=0 go build -o bin/paneld ./cmd/paneld
@@ -53,6 +84,15 @@ printf 'change-me-now\n' > ./devdata/pw
 ```
 
 打开 `http://127.0.0.1:7800/`。远程监听必须同时配置 `tls_cert` 与 `tls_key`，否则核心拒绝启动；公网不会以明文暴露登录。
+
+部署前/换发行版时可以在目标机本地运行无网络诊断：
+
+```bash
+./bin/paneld --doctor
+```
+
+`--doctor` 会校验临时 WAL 存储、NVM、内置插件、OS 身份、系统能力清单和 loopback
+监听，输出 JSON；不读写生产数据目录。`--self-test` 是更轻量的发布自检。
 
 首次安装也可以通过一次性令牌初始化：
 

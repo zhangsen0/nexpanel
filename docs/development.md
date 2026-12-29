@@ -10,7 +10,12 @@ export PATH=$HOME/go/bin:$PATH
 CGO_ENABLED=0 go build -o bin/paneld ./cmd/paneld
 CGO_ENABLED=0 go build -o bin/nexpanel ./cmd/nexpanel
 ./bin/paneld --self-test
+./bin/paneld --doctor
 ```
+
+`paneld --doctor` performs local, no-network diagnostics for startup readiness:
+storage, NVM, embedded plugins, OS identity/capability detection and loopback
+listening. It is used by the distribution compatibility checks.
 
 `paneld` never reads environment proxy variables. Configure proxies explicitly
 under `download.proxies` (prefix chain) or `download.http_proxy` (standard

@@ -1,0 +1,15 @@
+=== doctor alpine
+PASS [alpine] doctor ok=true distro=alpine alpine 3.25.1 supported=17 unsupported=23
+PASS [alpine] bootstrap
+PASS [alpine] login
+PASS [alpine] identity distro
+PASS [alpine] capabilities report
+PASS [alpine] loopback identity capability
+PASS [alpine] metrics
+PASS [alpine] dashboard plugin
+PASS [alpine] process list
+PASS [alpine] file list
+PASS [alpine] file write
+PASS [alpine] file read
+PASS [alpine] file delete
+ALL PASSED [alpine]

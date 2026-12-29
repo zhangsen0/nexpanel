@@ -1,0 +1,181 @@
+{
+  "capabilities": {
+    "detail": {
+      "filesystem.delete": {
+        "supported": true
+      },
+      "filesystem.list": {
+        "supported": true
+      },
+      "filesystem.mkdir": {
+        "supported": true
+      },
+      "filesystem.read": {
+        "supported": true
+      },
+      "filesystem.rename": {
+        "supported": true
+      },
+      "filesystem.stat": {
+        "supported": true
+      },
+      "filesystem.write": {
+        "supported": true
+      },
+      "firewall.apply": {
+        "supported": false,
+        "reason": "firewall changes are disabled in the adapter; they require a transaction with rollback"
+      },
+      "firewall.firewalld": {
+        "supported": false,
+        "reason": "firewall-cmd binary not found"
+      },
+      "firewall.iptables": {
+        "supported": false,
+        "reason": "iptables binary not found"
+      },
+      "firewall.nftables": {
+        "supported": false,
+        "reason": "nft binary not found"
+      },
+      "firewall.status": {
+        "supported": false,
+        "reason": "no supported firewall tool found (nft, iptables, ufw, firewall-cmd)"
+      },
+      "firewall.ufw": {
+        "supported": false,
+        "reason": "ufw binary not found"
+      },
+      "network.apply": {
+        "supported": false,
+        "reason": "network changes are disabled in the adapter; they require a transaction with probe and rollback"
+      },
+      "network.interfaces": {
+        "supported": true
+      },
+      "network.routes": {
+        "supported": true
+      },
+      "package.apk": {
+        "supported": true
+      },
+      "package.apt": {
+        "supported": false,
+        "reason": "apt-get binary not found"
+      },
+      "package.dnf": {
+        "supported": false,
+        "reason": "dnf binary not found"
+      },
+      "package.install": {
+        "supported": false,
+        "reason": "package installation is disabled (AllowPackageInstall=false)"
+      },
+      "package.managers": {
+        "supported": true,
+        "reason": "no supported package manager found (apt-get, dnf, yum, apk, pacman)"
+      },
+      "package.pacman": {
+        "supported": false,
+        "reason": "pacman binary not found"
+      },
+      "package.query": {
+        "supported": true,
+        "reason": "no package query tool found (dpkg-query, rpm, apk, pacman)"
+      },
+      "package.winget": {
+        "supported": false,
+        "reason": "not available on linux"
+      },
+      "package.yum": {
+        "supported": false,
+        "reason": "yum binary not found"
+      },
+      "process.list": {
+        "supported": true
+      },
+      "process.signal": {
+        "supported": true
+      },
+      "scheduler.apply": {
+        "supported": false,
+        "reason": "scheduler changes are disabled in the adapter; edit cron files explicitly"
+      },
+      "scheduler.cron": {
+        "supported": false,
+        "reason": "no cron configuration found"
+      },
+      "scheduler.list": {
+        "supported": false,
+        "reason": "no cron configuration found"
+      },
+      "scheduler.schtasks": {
+        "supported": false,
+        "reason": "not available on linux"
+      },
+      "service.control": {
+        "supported": false,
+        "reason": "no supported service manager found (systemctl, rc-service, service)"
+      },
+      "service.list": {
+        "supported": false,
+        "reason": "no supported service manager found (systemctl, rc-service, service)"
+      },
+      "service.openrc": {
+        "supported": false,
+        "reason": "rc-service binary not found"
+      },
+      "service.sc": {
+        "supported": false,
+        "reason": "not available on linux"
+      },
+      "service.systemd": {
+        "supported": false,
+        "reason": "systemctl binary not found"
+      },
+      "service.sysv": {
+        "supported": false,
+        "reason": "service binary not found"
+      },
+      "system.disks": {
+        "supported": true
+      },
+      "system.identity": {
+        "supported": true
+      },
+      "system.metrics": {
+        "supported": true
+      }
+    },
+    "supported": 17,
+    "unsupported": 23
+  },
+  "checks": {
+    "builtin_plugins": {
+      "count": 5,
+      "ok": true
+    },
+    "capabilities": true,
+    "identity": true,
+    "loopback": true,
+    "nvm": true,
+    "storage": true
+  },
+  "go_version": "go1.24.0",
+  "identity": {
+    "os": "linux",
+    "distro": "alpine",
+    "version": "3.25.1",
+    "arch": "amd64",
+    "hostname": "<test-vm>",
+    "kernel": "5.14.0-763.el9.x86_64",
+    "is_admin": true
+  },
+  "loopback_address": "127.0.0.1:42409",
+  "ok": true,
+  "problems": null,
+  "product": "NexPanel",
+  "runtime_arch": "amd64",
+  "runtime_os": "linux",
+  "version": "0.1.0"
+}

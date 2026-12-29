@@ -1,0 +1,187 @@
+{
+  "capabilities": {
+    "detail": {
+      "filesystem.delete": {
+        "supported": true
+      },
+      "filesystem.list": {
+        "supported": true
+      },
+      "filesystem.mkdir": {
+        "supported": true
+      },
+      "filesystem.read": {
+        "supported": true
+      },
+      "filesystem.rename": {
+        "supported": true
+      },
+      "filesystem.stat": {
+        "supported": true
+      },
+      "filesystem.write": {
+        "supported": true
+      },
+      "firewall.apply": {
+        "supported": false,
+        "reason": "not implemented in this build"
+      },
+      "firewall.firewalld": {
+        "supported": false,
+        "reason": "not implemented in this build"
+      },
+      "firewall.iptables": {
+        "supported": false,
+        "reason": "not implemented in this build"
+      },
+      "firewall.nftables": {
+        "supported": false,
+        "reason": "not implemented in this build"
+      },
+      "firewall.status": {
+        "supported": false,
+        "reason": "not implemented in this build"
+      },
+      "firewall.ufw": {
+        "supported": false,
+        "reason": "not implemented in this build"
+      },
+      "network.apply": {
+        "supported": false,
+        "reason": "not implemented in this build"
+      },
+      "network.interfaces": {
+        "supported": true
+      },
+      "network.routes": {
+        "supported": false,
+        "reason": "not implemented in this build"
+      },
+      "package.apk": {
+        "supported": false,
+        "reason": "not implemented in this build"
+      },
+      "package.apt": {
+        "supported": false,
+        "reason": "not implemented in this build"
+      },
+      "package.dnf": {
+        "supported": false,
+        "reason": "not implemented in this build"
+      },
+      "package.install": {
+        "supported": false,
+        "reason": "not implemented in this build"
+      },
+      "package.managers": {
+        "supported": false,
+        "reason": "not implemented in this build"
+      },
+      "package.pacman": {
+        "supported": false,
+        "reason": "not implemented in this build"
+      },
+      "package.query": {
+        "supported": false,
+        "reason": "not implemented in this build"
+      },
+      "package.winget": {
+        "supported": false,
+        "reason": "not implemented in this build"
+      },
+      "package.yum": {
+        "supported": false,
+        "reason": "not implemented in this build"
+      },
+      "process.list": {
+        "supported": false,
+        "reason": "not implemented in this build"
+      },
+      "process.signal": {
+        "supported": false,
+        "reason": "not implemented in this build"
+      },
+      "scheduler.apply": {
+        "supported": false,
+        "reason": "not implemented in this build"
+      },
+      "scheduler.cron": {
+        "supported": false,
+        "reason": "not implemented in this build"
+      },
+      "scheduler.list": {
+        "supported": false,
+        "reason": "not implemented in this build"
+      },
+      "scheduler.schtasks": {
+        "supported": false,
+        "reason": "not implemented in this build"
+      },
+      "service.control": {
+        "supported": false,
+        "reason": "not implemented in this build"
+      },
+      "service.list": {
+        "supported": false,
+        "reason": "not implemented in this build"
+      },
+      "service.openrc": {
+        "supported": false,
+        "reason": "not implemented in this build"
+      },
+      "service.sc": {
+        "supported": false,
+        "reason": "not implemented in this build"
+      },
+      "service.systemd": {
+        "supported": false,
+        "reason": "not implemented in this build"
+      },
+      "service.sysv": {
+        "supported": false,
+        "reason": "not implemented in this build"
+      },
+      "system.disks": {
+        "supported": false,
+        "reason": "not implemented in this build"
+      },
+      "system.identity": {
+        "supported": true
+      },
+      "system.metrics": {
+        "supported": false,
+        "reason": "not implemented in this build"
+      }
+    },
+    "supported": 9,
+    "unsupported": 31
+  },
+  "checks": {
+    "builtin_plugins": {
+      "count": 5,
+      "ok": true
+    },
+    "capabilities": true,
+    "identity": true,
+    "loopback": true,
+    "nvm": true,
+    "storage": true
+  },
+  "go_version": "go1.24.0",
+  "identity": {
+    "os": "windows",
+    "distro": "windows",
+    "version": "unknown",
+    "arch": "amd64",
+    "hostname": "<test-vm>",
+    "kernel": "unknown",
+    "is_admin": false
+  },
+  "loopback_address": "127.0.0.1:34741",
+  "ok": true,
+  "problems": null,
+  "product": "NexPanel",
+  "runtime_arch": "amd64",
+  "runtime_os": "windows",
+  "version": "0.1.0"
+}

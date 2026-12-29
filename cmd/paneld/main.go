@@ -28,6 +28,7 @@ import (
 	"github.com/zhangsen0/nexpanel/internal/core"
 	"github.com/zhangsen0/nexpanel/internal/errs"
 	"github.com/zhangsen0/nexpanel/internal/httpserver"
+	"github.com/zhangsen0/nexpanel/internal/osadapter"
 	"github.com/zhangsen0/nexpanel/internal/plugin/nvm"
 	"github.com/zhangsen0/nexpanel/internal/rbac"
 	"github.com/zhangsen0/nexpanel/internal/storage"
@@ -47,6 +48,7 @@ type flags struct {
 	passwordFile    string
 	role            string
 	selfTest        bool
+	doctor          bool
 	version         bool
 }
 
@@ -73,6 +75,7 @@ func run() error {
 	fs.StringVar(&f.passwordFile, "password-file", "", "file containing the password for --create-user")
 	fs.StringVar(&f.role, "role", "owner", "role for --create-user")
 	fs.BoolVar(&f.selfTest, "self-test", false, "run local, no-network self checks and exit")
+	fs.BoolVar(&f.doctor, "doctor", false, "run local diagnostics (identity, capabilities, storage, NVM, loopback) and print JSON")
 	fs.BoolVar(&f.version, "version", false, "print version and exit")
 	if err := fs.Parse(os.Args[1:]); err != nil {
 		return err
@@ -83,6 +86,9 @@ func run() error {
 	}
 	if f.selfTest {
 		return selfTest()
+	}
+	if f.doctor {
+		return doctor()
 	}
 	cfgPath := f.configPath
 	if cfgPath == "" {
@@ -246,10 +252,41 @@ func readSecretFile(path string) (string, error) {
 	return s, nil
 }
 
-// selfTest exercises storage and the NVM in an isolated temporary directory.
-// It performs no network access, starts no listeners and never touches the
-// configured production data directories.
-func selfTest() error {
+type selfTestResult struct {
+	Storage      bool
+	NVM          bool
+	Builtins     bool
+	BuiltinCount int
+	Errors       []string
+}
+
+func (r selfTestResult) OK() bool {
+	return r.Storage && r.NVM && r.Builtins
+}
+
+func runSelfTest() selfTestResult {
+	res := selfTestResult{}
+	if err := checkStorageSelfTest(); err != nil {
+		res.Errors = append(res.Errors, "storage: "+err.Error())
+	} else {
+		res.Storage = true
+	}
+	if err := checkNVMSelfTest(); err != nil {
+		res.Errors = append(res.Errors, "nvm: "+err.Error())
+	} else {
+		res.NVM = true
+	}
+	if n, err := checkBuiltinSelfTest(); err != nil {
+		res.Errors = append(res.Errors, "builtin_plugins: "+err.Error())
+	} else {
+		res.Builtins = true
+		res.BuiltinCount = n
+	}
+	return res
+}
+
+// checkStorageSelfTest exercises the WAL store in an isolated temp directory.
+func checkStorageSelfTest() error {
 	dir, err := os.MkdirTemp("", "nexpanel-selftest-*")
 	if err != nil {
 		return err
@@ -257,20 +294,24 @@ func selfTest() error {
 	defer os.RemoveAll(dir)
 	st, err := storage.Open(dir, storage.Options{})
 	if err != nil {
-		return fmt.Errorf("storage self-test: %w", err)
+		return err
 	}
 	if err := st.Put("selftest", "k", map[string]any{"ok": true}); err != nil {
 		st.Close()
-		return fmt.Errorf("storage write self-test: %w", err)
+		return fmt.Errorf("write: %w", err)
 	}
 	var got map[string]any
 	if ok, err := st.GetJSON("selftest", "k", &got); err != nil || !ok || got["ok"] != true {
 		st.Close()
-		return errors.New("storage read self-test failed")
+		return errors.New("read-back failed")
 	}
 	if err := st.Close(); err != nil {
-		return fmt.Errorf("storage close self-test: %w", err)
+		return fmt.Errorf("close: %w", err)
 	}
+	return nil
+}
+
+func checkNVMSelfTest() error {
 	// vm: return 42
 	code := make([]byte, 10)
 	code[0] = nvm.OpConstI64
@@ -283,35 +324,124 @@ func selfTest() error {
 	}
 	raw, err := nvm.Encode(mod)
 	if err != nil {
-		return fmt.Errorf("nvm encode self-test: %w", err)
+		return fmt.Errorf("encode: %w", err)
 	}
 	dec, err := nvm.Decode(raw)
 	if err != nil {
-		return fmt.Errorf("nvm decode self-test: %w", err)
+		return fmt.Errorf("decode: %w", err)
 	}
 	vm, err := nvm.New(dec, nvm.DefaultLimits(), func(context.Context, string, []nvm.Value) (nvm.Value, *errs.Error) {
 		return nvm.Null(), errs.New(errs.PluginHostDenied, "self-test has no host")
 	})
 	if err != nil {
-		return fmt.Errorf("nvm init self-test: %w", err)
+		return fmt.Errorf("init: %w", err)
 	}
 	out, verr := vm.Call(context.Background(), "main", nil)
 	if verr != nil || out.Kind != nvm.KindInt || out.Int != 42 {
-		return fmt.Errorf("nvm execution self-test failed: %v", verr)
+		return fmt.Errorf("execution failed: %v", verr)
 	}
+	return nil
+}
+
+func checkBuiltinSelfTest() (int, error) {
 	// manifest self-test: verify embedded builtins load and all modules decode.
 	provider := builtin.Provider{CoreVersion: config.Version, Platform: runtime.GOOS + "/" + runtime.GOARCH, KnownCaps: rbac.KnownSet()}
 	bs, err := provider.Builtins()
 	if err != nil {
-		return fmt.Errorf("builtin plugin self-test: %w", err)
+		return 0, err
 	}
 	for _, b := range bs {
 		if _, err := nvm.Decode(b.Module); err != nil {
-			return fmt.Errorf("builtin %s module self-test: %w", b.Manifest.ID, err)
+			return len(bs), fmt.Errorf("%s module: %w", b.Manifest.ID, err)
 		}
 	}
+	return len(bs), nil
+}
+
+// selfTest exercises storage and the NVM in an isolated temporary directory.
+// It performs no network access, starts no listeners and never touches the
+// configured production data directories.
+func selfTest() error {
+	res := runSelfTest()
+	if !res.OK() {
+		return errors.New(strings.Join(res.Errors, "; "))
+	}
 	// JSON stdout stays machine-readable for release smoke tests.
-	b, _ := json.Marshal(map[string]any{"ok": true, "storage": true, "nvm": true, "builtin_plugins": len(bs), "version": config.Version})
+	b, _ := json.Marshal(map[string]any{"ok": true, "storage": true, "nvm": true, "builtin_plugins": res.BuiltinCount, "version": config.Version})
 	fmt.Println(string(b))
+	return nil
+}
+
+// doctor performs local startup diagnostics without touching production data.
+// It verifies the plugins/storage runtime, OS adapter identity/capabilities and
+// local loopback listener support. Unsupported platform capabilities are
+// reported but do not make a valid minimal system fail the doctor check.
+func doctor() error {
+	res := runSelfTest()
+	report := map[string]any{
+		"product":      "NexPanel",
+		"version":      config.Version,
+		"runtime_os":   runtime.GOOS,
+		"runtime_arch": runtime.GOARCH,
+		"go_version":   runtime.Version(),
+		"checks": map[string]any{
+			"storage":         res.Storage,
+			"nvm":             res.NVM,
+			"builtin_plugins": map[string]any{"ok": res.Builtins, "count": res.BuiltinCount},
+		},
+	}
+	var problems []string
+	problems = append(problems, res.Errors...)
+
+	dir, err := os.MkdirTemp("", "nexpanel-doctor-*")
+	if err != nil {
+		problems = append(problems, "adapter temp dir: "+err.Error())
+	} else {
+		defer os.RemoveAll(dir)
+		adapter := osadapter.New(osadapter.Options{DataDir: dir})
+		id, idErr := adapter.Identity(context.Background())
+		if idErr != nil {
+			problems = append(problems, "identity: "+idErr.Error())
+			report["identity_error"] = idErr
+		} else {
+			report["identity"] = id
+		}
+		caps, capErr := adapter.Capabilities(context.Background())
+		if capErr != nil {
+			problems = append(problems, "capabilities: "+capErr.Error())
+			report["capabilities_error"] = capErr
+		} else {
+			supported, unsupported := 0, 0
+			for _, c := range caps.Capabilities {
+				if c.Supported {
+					supported++
+				} else {
+					unsupported++
+				}
+			}
+			report["capabilities"] = map[string]any{
+				"supported": supported, "unsupported": unsupported,
+				"detail": caps.Capabilities,
+			}
+			report["checks"].(map[string]any)["capabilities"] = true
+		}
+		report["checks"].(map[string]any)["identity"] = idErr == nil
+	}
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		problems = append(problems, "loopback listener: "+err.Error())
+		report["checks"].(map[string]any)["loopback"] = false
+	} else {
+		report["checks"].(map[string]any)["loopback"] = true
+		report["loopback_address"] = listener.Addr().String()
+		_ = listener.Close()
+	}
+	report["problems"] = problems
+	report["ok"] = len(problems) == 0
+	b, _ := json.MarshalIndent(report, "", "  ")
+	fmt.Println(string(b))
+	if len(problems) > 0 {
+		return errors.New(strings.Join(problems, "; "))
+	}
 	return nil
 }

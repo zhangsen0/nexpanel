@@ -14,7 +14,7 @@ build() {
     if [ "$os" = "windows" ]; then ext=".exe"; fi
     name="paneld-${os}-${arch}${ext}"
     echo "building $name"
-    CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath -ldflags "-s -w -buildid=" \
+    CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -buildvcs=false -trimpath -ldflags "-s -w -buildid=" \
         -o "$OUT/$name" ./cmd/paneld
 }
 
@@ -23,7 +23,7 @@ build linux arm64
 build windows amd64
 
 # The developer CLI is a build-time tool, not part of the VPS runtime.
-CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "-s -w -buildid=" \
+CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -buildvcs=false -trimpath -ldflags "-s -w -buildid=" \
     -o "$OUT/nexpanel-linux-amd64" ./cmd/nexpanel
 
 (cd "$OUT" && sha256sum paneld-* nexpanel-* > SHA256SUMS)
