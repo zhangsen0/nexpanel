@@ -54,6 +54,8 @@ reason `not available on windows`.
 | `filesystem.permissions.read` | `GetNamedSecurityInfoW` + `LookupAccountSidW` | Owner/Group are account names (SID string fallback). Mode is only a read-only projection of the Windows read-only attribute. |
 | `filesystem.permissions.write` | `SetNamedSecurityInfoW` (owner/group) + file attributes | Partial update. Mode toggles only the read-only attribute; Owner/Group can be changed with sufficient privilege. Does not touch the DACL. |
 | `filesystem.acl.read` / `.write` | `GetNamedSecurityInfoW`, `GetAclInformation`, `GetAce`, `SetEntriesInAclW`, `SetNamedSecurityInfoW` | Basic allow/deny DACL entries only. Write replaces the DACL and protects it from inheritance. See below. |
+| `user.list` / `group.list` | `netapi32` `NetUserEnum`, `NetUserGetInfo`, `NetLocalGroupEnum`, `NetLocalGroupGetMembers` + SID lookup | Local machine accounts/groups only. See below. |
+| `user.apply` / `group.apply` | `NetUserAdd`, `NetUserDel`, `NetUserSetInfo`, `NetLocalGroupAdd/Del`, `NetLocalGroupAddMembers/DelMembers` | Reported supported only when the current token is elevated; otherwise false with reason `administrator privileges are required`. Passwords are only passed in UTF-16 API buffers. See below. |
 | `process.list` | Toolhelp snapshot, `GetProcessTimes`, `GetProcessMemoryInfo`, token owner lookup, `NtQueryInformationProcess(ProcessCommandLineInformation)` | Best effort per process: protected processes report zeros/empty user or command and fall back to the image path. State is always `running`. |
 | `process.signal` | `TerminateProcess` | Only `KILL` and `TERM` (optionally prefixed with `SIG`); both terminate. Other signals return `UNSUPPORTED`. PIDs 0-4 are protected. |
 | `service.list` / `service.control` / `service.sc` | Service Control Manager (`advapi32`, no `sc.exe`) | Locale-independent `EnumServicesStatusExW`. Control actions: `start`, `stop`, `restart`, `reload` (sends `SERVICE_CONTROL_PARAMCHANGE`; a service that does not accept it returns `UNSUPPORTED`). Mutations require an elevated process. Name grammar is allowlisted. |
@@ -186,6 +188,119 @@ Mode is a lossy read-only projection and does not map POSIX bits. As with the
 other filesystem methods, ACLs on symlink paths are resolved by the Win32
 security APIs and ACL mutation refuses a final symlink.
 
+## Local accounts and groups
+
+All account operations use `netapi32` DLL entry points directly (no
+`net.exe`, `cmd.exe` or PowerShell). The server name is NULL, so every call
+targets the local machine only. Passwords and usernames never appear in an
+argv or in logs; passwords are converted to UTF-16 buffers only for
+`NetUserAdd` / `NetUserSetInfo`.
+
+### Users
+
+`Users` enumerates local SAM accounts with `NetUserEnum` level 1 and
+`FILTER_NORMAL_ACCOUNT`:
+
+* `Username` is the SAM account name.
+* `UID` is the account SID string (`LookupAccountName`/`LookupSID`, then
+  `ConvertSidToStringSid`).
+* `GID` is the primary group derived from `USER_INFO_4.primary_group_id`
+  (the last SID sub-authority is replaced and resolved with
+  `LookupAccountSid`). It is empty when the primary group cannot be resolved
+  or read. Windows does not use a POSIX primary group for local access
+  checks; explicit membership is in `Groups`.
+* `Home` is `usri1_home_dir` (the value is stored only; the directory is
+  never created or deleted).
+* `Shell` is always empty because Windows local accounts have no login shell
+  field. Setting `Shell` on create/update returns `UNSUPPORTED`.
+* `Disabled` reflects `UF_ACCOUNTDISABLE`.
+* `Groups` is the sorted list of local groups whose SID member list contains
+  the account (built from `NetLocalGroupEnum` + `NetLocalGroupGetMembers`
+  level 0).
+* `System` is a heuristic for built-in accounts: well-known system SIDs
+  (`S-1-5-18/19/20`) and local SAM RIDs 500-504. It is a safety marker, not an
+  authorization decision.
+
+Accounts are sorted case-insensitively by username; group names are sorted
+case-insensitively.
+
+### Groups
+
+`Groups` enumerates local groups with `NetLocalGroupEnum` level 0 and reads
+members with `NetLocalGroupGetMembers` level 0 (SIDs). `GID` is the group SID
+string; `Members` are account names resolved from member SIDs, falling back to
+SID strings when account lookup fails. `System` is true for built-in groups
+(`S-1-5-32-*`) and local SAM groups with RID below 1000. Members and groups
+are sorted case-insensitively. A group deleted between enumeration calls is
+skipped.
+
+Enumeration requires only ordinary read access in normal configurations; an
+access-denied result is returned as `PERMISSION_DENIED`, and an empty local
+database returns an empty slice without error.
+
+### UserApply
+
+`UserApply` validates the change before any API call. Changes are normalized
+by action; unsupported/invalid fields are rejected with `UNSUPPORTED` or
+`INVALID_ARGUMENT` rather than ignored. The adapter requires an elevated
+administrator token (otherwise `PERMISSION_DENIED`).
+
+* **create** — `Username` (1-20 characters, Windows forbidden characters and
+  no control characters), `Password` (required, no control characters, never
+  echoed in errors), optional `Home` mapped to `usri1_home_dir`, optional
+  `Groups` (existing local groups added after creation with `NetLocalGroup`
+  membership calls). If adding a group fails, the newly created account is
+  deleted best-effort and the error is returned. `UID`, `GID`, `System`,
+  `Shell` and `RemoveHome` are rejected (Windows assigns SIDs; local primary
+  groups are not settable; no shell; no home-directory creation/removal).
+* **update** — supports `Home` (`NetUserSetInfo` level 1004) only, which
+  must be non-empty. `Password` is only accepted by create and set_password
+  (matching the Linux adapter); group changes use `add_group`/`remove_group`;
+  `UID`/`GID`/`Shell` are unsupported on Windows. There is no multi-field
+  update.
+* **delete** — `NetUserDel`. Built-in/system users (by SID heuristic) are
+  refused with `PERMISSION_DENIED`. `RemoveHome=true` is `UNSUPPORTED`
+  (delete files through the filesystem capability).
+* **set_password** — `NetUserSetInfo` level 1003 (`USER_INFO_1003`); no old
+  password is needed when run elevated. Local password-policy failures are
+  mapped to `INVALID_ARGUMENT` with a fixed message, never the password.
+* **add_group / remove_group** — requires `Groups` (one or more local group
+  names). Every group is checked with `NetLocalGroupGetInfo` first; the
+  target account is resolved to a SID. Membership is changed with
+  `NetLocalGroupAddMembers` / `NetLocalGroupDelMembers` level 0 (SID).
+  Earlier changes are reversed best-effort if a later group fails; removing
+  the built-in Administrator from Administrators is refused.
+* **lock / unlock** — reads current flags (`NetUserGetInfo` level 1), then
+  sets/clears `UF_ACCOUNTDISABLE` with `NetUserSetInfo` level 1002. Locking a
+  built-in/system account is refused; unlocking remains allowed. An
+  already-locked/unlocked account is a no-op.
+
+### GroupApply
+
+Also requires an elevated administrator token and validates everything first.
+
+* **create** — `Name` required; `GID` and `System=true` are rejected because
+  Windows assigns group SIDs and built-in groups cannot be created; uses
+  `NetLocalGroupAdd` level 0.
+* **delete** — `Name` or `GID` (SID resolved to a name via `LookupAccountSid`)
+  identifies the group. Built-in/system groups (`S-1-5-32-*` or local RID
+  < 1000) are refused with `PERMISSION_DENIED`; uses `NetLocalGroupDel`.
+* **add_member / remove_member** — `Member` accepts an account name
+  (optionally `DOMAIN\name`) or SID string; it is resolved to a SID before
+  the call. Uses `NetLocalGroupAddMembers` / `NetLocalGroupDelMembers` level 0
+  (SID), so no domain-qualified name string is assembled. Removing the
+  built-in Administrator from Administrators is refused.
+
+Errors are structured: `PERMISSION_DENIED` (elevation/ACL), `NOT_FOUND`
+(user/group/member missing), `CONFLICT` (already exists / already member),
+`INVALID_ARGUMENT` (bad name/SID/password policy), and
+`OS_OPERATION_FAILED` with a numeric NetAPI status for other failures. Raw
+Win32 messages and passwords are never returned.
+
+The guards are heuristics based on SIDs (built-in Administrator RID 500,
+system SIDs, built-in group SIDs) and are not a security boundary; the core
+approval/audit layer remains authoritative.
+
 ## Network apply / confirm / rollback
 
 `NetworkApply` validates the plan (`NetworkPlan`) before touching the host:
@@ -299,9 +414,17 @@ External tools called: `netsh.exe`, `schtasks.exe`, `winget.exe`, `choco.exe`.
 Each is invoked with explicit argv from internal allowlists. User-controlled
 values are validated/canonicalized (interface name, IPs/CIDRs, MTU, ports,
 source, comment, task id/name/command, package name) and never become shell
-text. `sc.exe`, `tasklist`, `taskkill`, `route.exe`, PowerShell and `cmd.exe`
-are deliberately not used. `process.signal` checks the signal allowlist
-before opening a handle; `service.control` validates the action name.
+text. `sc.exe`, `tasklist`, `taskkill`, `route.exe`, `net.exe`, PowerShell and
+`cmd.exe` are deliberately not used. `process.signal` checks the signal
+allowlist before opening a handle; `service.control` validates the action
+name.
+
+Local account/group operations call `netapi32` DLL functions directly
+(`NetUser*`, `NetLocalGroup*`) with UTF-16 buffers, not `net.exe`. Account
+names, group names, SIDs, home paths and passwords are validated before any
+call; passwords are never included in an error message, argv, or log, and are
+transmitted only as UTF-16 API buffers. Passwords are not persisted by the
+adapter.
 
 ## Known limitations
 
@@ -336,6 +459,19 @@ before opening a handle; `service.control` validates the action name.
 * IPv6 gateways must be bare addresses (no `%zone` syntax); the interface is
   supplied separately to netsh. Link-local IPv6 gateways work through the
   interface-scoped route command.
+* Account management is local-machine only (server name NULL); domain
+  controllers, remote computers, password expiry/history and logon-hour
+  policy are not managed. `Shell` has no Windows equivalent; `UID`/`GID` are
+  not settable; `Home` is stored as `usri1_home_dir` only and no directory is
+  created or deleted; groups on create are added without transactional
+  rollback guarantees beyond best effort.
+* Built-in account/group protection is SID-based and deliberately refuses
+  deleting/locking built-in users (RID 500-504) and deleting built-in groups;
+  it cannot know every organizational policy.
+* `user.apply`/`group.apply` capabilities are reported false when the current
+  process token is not elevated. `user.list`/`group.list` remain supported
+  when netapi32 is available but may still fail with `PERMISSION_DENIED` on a
+  hardened machine.
 * 32-bit Windows is not supported (structure layout constants assume 64-bit).
 
 ## Build and test

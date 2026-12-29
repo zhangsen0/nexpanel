@@ -46,9 +46,19 @@ func TestWindowsAdapterIdentityAndCapabilities(t *testing.T) {
 	for _, key := range []string{
 		contract.CapFilesystemPermissionsRead, contract.CapFilesystemPermissionsWrite,
 		contract.CapFilesystemACLRead, contract.CapFilesystemACLWrite,
+		contract.CapUserList, contract.CapGroupList,
 	} {
 		if c := rep.Capabilities[key]; !c.Supported || c.Reason != "" {
 			t.Errorf("capability %s = %+v, want supported without reason", key, c)
+		}
+	}
+	for _, key := range []string{contract.CapUserApply, contract.CapGroupApply} {
+		c := rep.Capabilities[key]
+		if c.Supported && c.Reason != "" {
+			t.Errorf("supported capability %s has reason %q", key, c.Reason)
+		}
+		if !c.Supported && c.Reason == "" {
+			t.Errorf("unsupported capability %s has no reason", key)
 		}
 	}
 }
@@ -81,5 +91,17 @@ func TestWindowsApplyValidation(t *testing.T) {
 	}
 	if e := a.SchedulerApply(ctx, contract.ScheduledTask{}); e == nil || e.Code != errs.InvalidArgument {
 		t.Fatalf("empty task = %v", e)
+	}
+	if e := a.UserApply(ctx, contract.UserChange{}); e == nil || e.Code != errs.InvalidArgument {
+		t.Fatalf("empty user change = %v", e)
+	}
+	if e := a.UserApply(ctx, contract.UserChange{Action: "create", Username: "u", Password: "x", Shell: "/bin/sh"}); e == nil || e.Code != errs.Unsupported {
+		t.Fatalf("unsupported user shell = %v", e)
+	}
+	if e := a.GroupApply(ctx, contract.GroupChange{}); e == nil || e.Code != errs.InvalidArgument {
+		t.Fatalf("empty group change = %v", e)
+	}
+	if e := a.GroupApply(ctx, contract.GroupChange{Action: "create", Name: "g", GID: "S-1-5-32-544"}); e == nil || e.Code != errs.Unsupported {
+		t.Fatalf("group create with gid = %v", e)
 	}
 }

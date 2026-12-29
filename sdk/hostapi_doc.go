@@ -34,20 +34,27 @@ func RenderHostAPIDoc() string {
 	b.WriteString("\n")
 
 	b.WriteString("## Capability summary\n\n")
-	b.WriteString("| Capability | Risk | Confirmation | Platforms | Operations |\n|---|---|---|---|---|\n")
+	b.WriteString("| Capability | Risk | Confirmation | Provider | Platforms | Operations |\n|---|---|---|---|---|---|\n")
 	for _, c := range s.Capabilities {
 		ops := make([]string, 0, len(c.Operations))
 		for _, op := range c.Operations {
 			ops = append(ops, "`"+op.Name+"`")
 		}
-		fmt.Fprintf(&b, "| `%s` | %s | %t | %s | %s |\n",
-			c.ID, c.Risk, c.RequiresConfirmation, strings.Join(c.Platforms, ", "), strings.Join(ops, " "))
+		provider := ""
+		if c.Provider {
+			provider = "plugin"
+		}
+		fmt.Fprintf(&b, "| `%s` | %s | %t | %s | %s | %s |\n",
+			c.ID, c.Risk, c.RequiresConfirmation, provider, strings.Join(c.Platforms, ", "), strings.Join(ops, " "))
 	}
 	b.WriteString("\n")
 
 	b.WriteString("## Capability details\n\n")
 	for _, c := range s.Capabilities {
 		fmt.Fprintf(&b, "### `%s`\n\n", c.ID)
+		if c.Provider {
+			b.WriteString("Provided by: plugin\n\n")
+		}
 		fmt.Fprintf(&b, "%s\n\n", c.Title)
 		fmt.Fprintf(&b, "%s\n\n", c.Description)
 		fmt.Fprintf(&b, "- Risk: **%s**\n", c.Risk)

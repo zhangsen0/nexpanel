@@ -20,6 +20,7 @@ Capabilities are detected at runtime and reported by
 | scheduled task apply | managed `/etc/cron.d/nexpanel-<id>` files | yes (`schtasks`, NexPanel- tasks) |
 | package managers/query | apt/dpkg, dnf/yum/rpm, apk, pacman | winget/choco; scoop is detected only |
 | package install | apt/dnf/yum/apk/pacman when `AllowPackageInstall` is enabled | winget/choco when `AllowPackageInstall` is enabled |
+| local user/group list/apply | `/etc/passwd`/`/etc/group`/`/etc/shadow` read; fixed-argv shadow utilities for mutations | Win32 netapi32 local users/groups/SIDs |
 | mock adapter | all operations deterministic for dev/test | all operations deterministic |
 
 Linux network/firewall operations use a per-adapter snapshot with an automatic
@@ -44,3 +45,7 @@ capability is reported unsupported with a reason.
 Windows native paths were cross-compiled and parser-tested in the development
 environment; a real Windows Server integration test still requires a Windows
 target (see `internal/osadapter/windows/README.md`).
+
+The "provider" Host API capabilities (container/database/user/group/backup
+service APIs) are implemented by builtin service plugins on top of the core
+primitives above. See [service-providers.md](service-providers.md).

@@ -74,6 +74,12 @@ type Adapter struct {
 	// filesystem entry (mode, owner and group from the selected profile).
 	filePermissions map[string]contract.FilePermissions
 	fileACLs        map[string][]contract.ACLEntry
+
+	// Deterministic in-memory local accounts. passwords only records whether
+	// a password is set; password values are never stored or returned.
+	users     []contract.UserInfo
+	groups    []contract.GroupInfo
+	passwords map[string]bool
 }
 
 var _ contract.Adapter = (*Adapter)(nil)
@@ -143,6 +149,8 @@ func New(opts Options) *Adapter {
 	}
 	a.filePermissions = map[string]contract.FilePermissions{}
 	a.fileACLs = map[string][]contract.ACLEntry{}
+	a.users, a.groups = seedAccountState(p)
+	a.passwords = map[string]bool{}
 
 	if a.initErr == nil && len(opts.Files) > 0 {
 		a.mu.Lock()
@@ -255,6 +263,7 @@ func buildCapabilities(p *profile) map[string]contract.Capability {
 		contract.CapFirewallStatus, contract.CapFirewallApply,
 		contract.CapSchedulerList, contract.CapSchedulerApply,
 		contract.CapPackageManagers, contract.CapPackageQuery, contract.CapPackageInstall,
+		contract.CapUserList, contract.CapUserApply, contract.CapGroupList, contract.CapGroupApply,
 	)
 	switch p.serviceManager {
 	case "systemd":

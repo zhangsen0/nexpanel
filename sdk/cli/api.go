@@ -113,6 +113,9 @@ func runAPIExplain(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stdout, "Title: %s\n", cap.Title)
 		fmt.Fprintf(stdout, "Description: %s\n", cap.Description)
 		fmt.Fprintf(stdout, "Risk: %s (requires confirmation: %t)\n", cap.Risk, cap.RequiresConfirmation)
+		if cap.Provider {
+			fmt.Fprintln(stdout, "Provider: plugin")
+		}
 		fmt.Fprintf(stdout, "Platforms: %s\n", strings.Join(cap.Platforms, ", "))
 		fmt.Fprintf(stdout, "Permission: declare %q in plugin.json capabilities; declaration is a request, not a grant.\n", cap.ID)
 		fmt.Fprintln(stdout, "\nOperations:")

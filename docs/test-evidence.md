@@ -270,3 +270,43 @@ such as package installation disabled by config.
 Validation on the development host: `go test ./...`, `go vet ./...`,
 `scripts/check-stdlib-only.sh`, Linux arm64 cross-build and Windows amd64
 cross-build all pass.
+
+## Plugin-provided system services
+
+The container/database/system-account/backup domains are implemented as
+built-in service provider plugins backed by thin core primitives:
+
+- **provider framework**: manifest `provides`/`requires`, SemVer minimums,
+  operation whitelists, provider uniqueness, consumer requirement gates,
+  disable/remove dependency checks, service-authority invocation, original
+  user audit identity, provider recursion depth/cycle checks, and consumer
+  file-root propagation (`FileRootsPluginID`).
+- **built-in providers**: `core.container-service`, `core.database-service`,
+  `core.user-service`, `core.backup-service`, all built with the official SDK
+  CLI and synced from the plugin monorepo. They are embedded as built-ins and
+  have no navigation UI.
+- **core primitives**: `container.runtime` (Docker/Podman structured CLI),
+  `database.client` (MySQL/MariaDB/PostgreSQL CLI clients, passwords only in
+  child env/stdin), `system.account.*` (Linux account files/shadow utilities;
+  Windows netapi32), and `filesystem.stream/archive/copy/hash/transfer`
+  (chunked >4 MiB files, tar/tar.gz/zip, HMAC-signed transfer URLs).
+- **end-to-end core test**: `TestProviderServicePluginsAvailableToConsumerPlugins`
+  loads a test consumer plugin that `requires` `system.user.read` and
+  `backup.hash`; calls are routed through the real builtin `core.user-service`
+  and `core.backup-service` provider plugins to the mock OS adapter and the
+  stream service. The test verifies provider resolution, service authority,
+  original-user scope, file-root propagation, and results.
+- **schema/SDK**: `sdk/host-api.schema.json` now has 61 capabilities (9 core
+  primitives + 14 provider-marked capabilities plus the previous surface);
+  provider build validation permits dynamic operations only for manifests with
+  `provides`. `sdk/host_api.md` was regenerated.
+
+Unit tests cover fake Docker/Podman and MySQL/PostgreSQL CLI scripts (no real
+daemon/database), stream round trips larger than the adapter's 4 MiB read cap,
+archive traversal/symlink rejection, transfer token tamper/expiry/one-time
+upload, CORS/preflight, provider/consumer lifecycle and permission denial.
+The final Windows build was also exercised under Wine for the new local
+account/ACL/Win32 paths; netsh/schtasks/package-manager mutations still need a
+real Windows Server integration run. Docker, database servers and real Windows
+were not available on the test VM, and no container/database/backup management
+UI plugin has been built yet; these are service interfaces for future plugins.

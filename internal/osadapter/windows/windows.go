@@ -210,6 +210,29 @@ func (a *Adapter) Capabilities(ctx context.Context) (contract.CapabilityReport, 
 		set(contract.CapFirewallApply, false, reason)
 	}
 
+	// Local accounts and groups through netapi32. Listing is generally
+	// available to authenticated users; apply operations require an elevated
+	// administrator token and are reported unsupported (with a reason) when
+	// the current process is not elevated.
+	if netapiAvailable() {
+		set(contract.CapUserList, true, "")
+		set(contract.CapGroupList, true, "")
+		if a.isAdmin() {
+			set(contract.CapUserApply, true, "")
+			set(contract.CapGroupApply, true, "")
+		} else {
+			reason := "administrator privileges are required"
+			set(contract.CapUserApply, false, reason)
+			set(contract.CapGroupApply, false, reason)
+		}
+	} else {
+		reason := "netapi32.dll unavailable"
+		set(contract.CapUserList, false, reason)
+		set(contract.CapGroupList, false, reason)
+		set(contract.CapUserApply, false, reason)
+		set(contract.CapGroupApply, false, reason)
+	}
+
 	_, hasSchtasks := a.lookTool("schtasks.exe")
 	if hasSchtasks {
 		set(contract.CapSchedulerSchtasks, true, "")

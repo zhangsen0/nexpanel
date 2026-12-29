@@ -12,9 +12,10 @@ import (
 
 	"github.com/zhangsen0/nexpanel/internal/plugin/manager"
 	"github.com/zhangsen0/nexpanel/internal/plugin/manifest"
+	"github.com/zhangsen0/nexpanel/internal/rbac"
 )
 
-//go:embed dashboard file-manager process-manager task-center plugin-center
+//go:embed backup-service container-service dashboard database-service file-manager plugin-center process-manager task-center user-service
 var content embed.FS
 
 // Provider supplies the builtin plugin packages to the plugin manager.
@@ -25,7 +26,8 @@ type Provider struct {
 }
 
 var ids = []string{
-	"dashboard", "file-manager", "plugin-center", "process-manager", "task-center",
+	"backup-service", "container-service", "dashboard", "database-service",
+	"file-manager", "plugin-center", "process-manager", "task-center", "user-service",
 }
 
 func (p Provider) Builtins() ([]manager.Builtin, error) {
@@ -41,7 +43,9 @@ func (p Provider) Builtins() ([]manager.Builtin, error) {
 		}
 		m, issues := manifest.Validate(raw, manifest.ValidateOptions{
 			CoreVersion: p.CoreVersion, Platform: p.Platform,
-			KnownCapabilities: p.KnownCaps, Builtin: true,
+			KnownCapabilities:    p.KnownCaps,
+			ProviderCapabilities: rbac.ProviderSet(),
+			Builtin:              true,
 		})
 		if len(issues) > 0 {
 			return nil, issues

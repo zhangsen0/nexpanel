@@ -42,6 +42,25 @@ requires approval of each capability that is not already granted to an
 installed version. Approval is audited. Builtin capabilities are trusted only
 because their code is embedded in the signed core binary.
 
+## Plugin capability providers
+
+Provider plugins declare `provides` capabilities with an explicit operation
+whitelist and consume low-level core primitives. A consumer must declare the
+provided capability in both `capabilities` and `requires`; less than one
+active provider per capability is not allowed, and provider removal/disable is
+blocked while another plugin requires it. The user's permission is checked for
+the provided capability and the consumer plugin's approval is checked before
+routing. Provider-internal Host API calls run with the provider's approved
+capability set as service authority and retain the original user for audit;
+they do not inherit extra user permissions. File operations through a
+provider keep the consumer's approved filesystem roots, so a provider cannot
+widen the caller's path scope.
+
+Installing or enabling a provider plugin is a privileged operation. Official
+providers are built-in and non-uninstallable; third-party providers must be
+explicitly trusted and are subject to the same manifest, signature, approval
+and audit checks.
+
 ## Plugin sandbox
 
 Plugins are NVM bytecode executed by an in-process interpreter:
@@ -72,6 +91,12 @@ manager defaults to `/` on Linux (or `C:\` on Windows) and can be restricted
 with `file_roots`. Capabilities also require a user role that grants them.
 Writes are bounded, use temporary files + fsync + rename and never accept
 setuid/setgid mode bits.
+
+`filesystem.transfer` issues short-lived HMAC-signed bearer URLs on
+`/api/v1/transfers/{token}`. Download/upload tokens are bound to an already
+authorized path, plugin, user, direction, expiry and size limit; upload tokens
+are one-time and uploads are streamed with size enforcement. Token URLs are
+redacted from access logs and are served without session cookies.
 
 ## Downloads and markets
 
@@ -106,12 +131,21 @@ cookies, Authorization headers, private keys and sensitive file contents are
 redacted from logs and audit records. Audit parameters also redact common
 sensitive keys.
 
+Audit redaction is recursive for nested maps/lists and covers credentials,
+tokens, secrets, file content, SQL/query text, DSNs and connection strings.
+
 ## Known limitations
 
-* Network/firewall/scheduler apply operations are not exposed until a
-  temporary-apply → probe → user-confirm → rollback transaction exists.
-* Windows is a compile-clean capability skeleton; most OS operations return
-  `UNSUPPORTED`.
+* Network/firewall apply uses a snapshot plus automatic rollback timer and
+  explicit confirm/rollback operations; there is no built-in connectivity
+  probe or graphical confirmation page in the core.
+* The Windows adapter is implemented and cross-compiled, with Wine-based
+  integration tests for its Win32 paths; a real Windows Server host is still
+  required for full integration testing of Windows Service installation and
+  Windows-native scheduler/firewall/package-manager paths.
+* Provider plugins are privileged by design. Review `provides`, the low-level
+  `capabilities` they request, and their source/signature before installing a
+  third-party provider.
 * Plugin UI policy relies on CSP and iframe sandboxing; audit reviews should
   inspect plugin UI assets before approving a plugin.
 * The repository's example signing key is for this delivery only. Production

@@ -133,6 +133,15 @@ Capability operations are deliberately structured:
 | filesystem.permissions.write | `write {path,mode?,owner?,group?}` (high risk, confirmation; at least one field) |
 | filesystem.acl.read | `read {path}` |
 | filesystem.acl.write | `write {path,entries}` (high risk, confirmation) |
+| container.runtime | `status`, `list`, `inspect`, `logs`, `images`, `volumes`, `networks`, `start`, `stop`, `restart`, `kill`, `remove`, `image_pull`, `image_remove`, `volume_create`, `volume_remove`, `network_create`, `network_remove`, `create`, `run` |
+| database.client | `engines`, `databases`, `tables`, `users`, `execute` |
+| system.account.read | `users`, `groups` |
+| system.account.write | `user_apply {change}`, `group_apply {change}` |
+| filesystem.stream | `open_read`, `read`, `open_write`, `write`, `close` |
+| filesystem.archive | `create`, `extract` |
+| filesystem.copy | `copy` |
+| filesystem.hash | `hash` |
+| filesystem.transfer | `create_download`, `create_upload` |
 | tasks.read | `list {}`, `get {id}`, `logs {id,offset,limit}` |
 | tasks.cancel | `cancel {id}` |
 | market.read | `sources {}`, `plugins {}`, `status {}` |
@@ -176,10 +185,40 @@ require explicit confirmation. Adapters that cannot apply a change return
 the same approved-root and symlink-resolved path normalization as the other
 filesystem capabilities.
 
+### Plugin-provided capabilities
+
+The `container.*`, `database.*`, `system.user.*`, `system.group.*` and
+`backup.*` capabilities in the schema are marked `"provider": true`: their
+implementations are builtin service plugins, not core switch cases. The
+core implements only the low-level `container.runtime`, `database.client`,
+`system.account.*` and `filesystem.*` primitives listed above.
+
+A provider plugin declares `provides` entries (capability, SemVer, entrypoint
+and an explicit operation whitelist) and consumes core primitives through its
+own approved `capabilities`. A consumer plugin lists a provided capability in
+`capabilities` (for administrator approval) and in `requires` (minimum
+capability version). The provider router enforces the operation whitelist,
+checks provider state/uniqueness and recursion depth, and invokes the
+provider with `{capability, operation, args}`. Provider-internal Host API calls
+use the provider's approved capabilities as service authority while retaining
+the original user for audit. The consumer's approved file roots are preserved
+through `FileRootsPluginID`, so a service plugin cannot widen the path scope of
+the plugin that called it.
+
+The official providers are `core.container-service`, `core.database-service`,
+`core.user-service` and `core.backup-service`; they have no UI and are active
+by default. `filesystem.transfer`/`backup.transfer` create short-lived signed
+bearer URLs served by `GET|PUT /api/v1/transfers/{token}` outside session
+authentication; tokens are redacted from access logs, upload tokens are
+one-time and size-limited. See [service-providers.md](service-providers.md) for
+the complete contract and operation table. The sandboxed plugin iframe cannot
+fetch these URLs directly (`connect-src 'none'`); a plugin UI must use the
+Shell bridge or a top-level browser navigation when a transfer URL is needed.
+
 ## 4. OS Adapter
 
 `internal/osadapter.Adapter` is implemented by Linux (`internal/osadapter/linux`),
-a Windows skeleton (`internal/osadapter/windows`) and a deterministic Mock
+Windows (`internal/osadapter/windows`) and a deterministic Mock
 (`internal/osadapter/mock`). Every operation has a capability entry in
 `CapabilityReport`. Missing tools return `UNSUPPORTED` with a human-readable
 reason. The adapter layer never accepts shell strings: external commands use
@@ -201,6 +240,10 @@ FilesystemPermissions(ctx, path) -> (FilePermissions, error)
 FilesystemSetPermissions(ctx, path, perms) -> error
 FilesystemACLRead(ctx, path) -> ([]ACLEntry, error)
 FilesystemACLWrite(ctx, path, entries) -> error
+Users(ctx) -> ([]UserInfo, error)
+Groups(ctx) -> ([]GroupInfo, error)
+UserApply(ctx, change) -> error
+GroupApply(ctx, change) -> error
 ```
 
 `NetworkApply` captures the prior interface and route state and registers a
@@ -224,6 +267,15 @@ native allow/deny ACEs with inherited flags and account names or SIDs. The
 mock adapter keeps deterministic in-memory permission and ACL state keyed by
 canonical virtual path, seeded from its filesystem entries and overridable
 through these methods.
+
+`Users`/`Groups` list local accounts and local groups; `UserApply`/`GroupApply`
+perform structured create/update/delete/password/group-membership/lock actions.
+Linux reads the root-confined account files and invokes fixed-argv shadow
+utilities; Windows uses Win32 netapi32 APIs for local accounts and groups.
+Passwords are passed through stdin or Win32 buffers, never argv, logs or error
+text, and root/Administrator/UID-0/critical-group guards apply. These methods
+back the low-level `system.account.read`/`system.account.write` capabilities
+consumed by the builtin `core.user-service` provider plugin.
 
 ## 5. Storage
 

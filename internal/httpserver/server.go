@@ -32,6 +32,8 @@ import (
 
 const sessionCookie = "np_session"
 
+const transferPathPrefix = "/api/v1/transfers/"
+
 type Server struct {
 	app     *core.App
 	static  fs.FS
@@ -59,6 +61,12 @@ func (s *Server) routes() {
 	m.HandleFunc("GET /api/v1/auth/session", s.withAuth(s.handleSession))
 	m.HandleFunc("POST /api/v1/auth/logout", s.withAuth(s.handleLogout))
 	m.HandleFunc("POST /api/v1/auth/password", s.withAuth(s.handleChangePassword))
+
+	// Signed large-file transfer endpoints authenticate with the transfer
+	// token itself; they are intentionally registered outside session auth and
+	// CSRF checks.
+	m.HandleFunc("GET /api/v1/transfers/{token}", s.handleTransfer)
+	m.HandleFunc("PUT /api/v1/transfers/{token}", s.handleTransfer)
 
 	m.HandleFunc("GET /api/v1/navigation", s.withAuth(s.handleNavigation))
 	m.HandleFunc("GET /api/v1/system/identity", s.withAuth(s.handleIdentity))
@@ -139,6 +147,12 @@ func (s *Server) commonMiddleware(next http.Handler) http.Handler {
 			}
 		}
 		if r.Method == http.MethodOptions {
+			if strings.HasPrefix(r.URL.Path, transferPathPrefix) {
+				// CORS preflight headers for bearer-token transfer URLs come
+				// from the stream service handler.
+				s.handleTransfer(w, r)
+				return
+			}
 			w.WriteHeader(http.StatusNoContent)
 			return
 		}
@@ -153,11 +167,34 @@ func (s *Server) commonMiddleware(next http.Handler) http.Handler {
 				}
 			}
 			if s.app.Log != nil {
-				s.app.Log.Info("http request", "request_id", reqID, "method", r.Method, "path", r.URL.Path, "status", sw.status, "duration_ms", time.Since(start).Milliseconds())
+				s.app.Log.Info("http request", "request_id", reqID, "method", r.Method, "path", redactRequestPath(r.URL.Path), "status", sw.status, "duration_ms", time.Since(start).Milliseconds())
 			}
 		}()
 		next.ServeHTTP(sw, r)
 	})
+}
+
+// handleTransfer delegates a signed transfer request to the streaming service.
+// The token in the path is the bearer credential; no session or CSRF check is
+// applied.
+func (s *Server) handleTransfer(w http.ResponseWriter, r *http.Request) {
+	if s.app == nil || s.app.FileStream == nil {
+		writeJSON(w, http.StatusNotFound, map[string]any{
+			"ok":         false,
+			"error":      errs.New(errs.Unsupported, "文件传输服务不可用"),
+			"request_id": requestIDFrom(r),
+		})
+		return
+	}
+	s.app.FileStream.ServeHTTP(w, r)
+}
+
+// redactRequestPath removes transfer tokens from paths written to logs.
+func redactRequestPath(p string) string {
+	if strings.HasPrefix(p, transferPathPrefix) {
+		return transferPathPrefix + "[redacted]"
+	}
+	return p
 }
 
 type statusWriter struct {

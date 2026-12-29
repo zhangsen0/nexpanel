@@ -2050,6 +2050,3574 @@
       "examples": [
         "panel.core.invoke(\"update.apply\", \"apply\", {\"version\": \"1.2.0\"})"
       ]
+    },
+    {
+      "id": "container.runtime",
+      "title": "Container runtime operations",
+      "description": "Low-level Docker/Podman runtime operations used by container service provider plugins: container lifecycle, image, volume and network management. Still requires administrator approval when requested by a non-provider plugin.",
+      "risk": "high",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64",
+        "windows/amd64"
+      ],
+      "requires_confirmation": true,
+      "operations": [
+        {
+          "name": "status",
+          "description": "Return container runtime availability and backend status.",
+          "args_schema": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": false
+          },
+          "returns": "map",
+          "example_args": {},
+          "errors": [
+            "CAPABILITY_DENIED",
+            "UNSUPPORTED"
+          ]
+        },
+        {
+          "name": "list",
+          "description": "List containers with id, name, image, state, status and ports.",
+          "args_schema": {
+            "type": "object",
+            "properties": {
+              "all": {
+                "type": "boolean"
+              },
+              "limit": {
+                "type": "integer"
+              }
+            },
+            "additionalProperties": false
+          },
+          "returns": "list",
+          "example_args": {
+            "all": true,
+            "limit": 50
+          },
+          "errors": [
+            "CAPABILITY_DENIED",
+            "INVALID_ARGUMENT",
+            "NOT_FOUND",
+            "UNSUPPORTED"
+          ]
+        },
+        {
+          "name": "inspect",
+          "description": "Inspect one container by id or name.",
+          "args_schema": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id"
+            ],
+            "additionalProperties": false
+          },
+          "returns": "map",
+          "example_args": {
+            "id": "web"
+          },
+          "errors": [
+            "CAPABILITY_DENIED",
+            "INVALID_ARGUMENT",
+            "NOT_FOUND",
+            "UNSUPPORTED"
+          ]
+        },
+        {
+          "name": "logs",
+          "description": "Read bounded container logs by id or name, optionally bounded by tail lines and timestamps.",
+          "args_schema": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "tail": {
+                "type": "integer"
+              },
+              "timestamps": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "id"
+            ],
+            "additionalProperties": false
+          },
+          "returns": "map",
+          "example_args": {
+            "id": "web",
+            "tail": 100,
+            "timestamps": false
+          },
+          "errors": [
+            "CAPABILITY_DENIED",
+            "INVALID_ARGUMENT",
+            "NOT_FOUND",
+            "UNSUPPORTED"
+          ]
+        },
+        {
+          "name": "images",
+          "description": "List local container images.",
+          "args_schema": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": false
+          },
+          "returns": "list",
+          "example_args": {},
+          "errors": [
+            "CAPABILITY_DENIED",
+            "UNSUPPORTED"
+          ]
+        },
+        {
+          "name": "volumes",
+          "description": "List container volumes.",
+          "args_schema": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": false
+          },
+          "returns": "list",
+          "example_args": {},
+          "errors": [
+            "CAPABILITY_DENIED",
+            "UNSUPPORTED"
+          ]
+        },
+        {
+          "name": "networks",
+          "description": "List container networks.",
+          "args_schema": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": false
+          },
+          "returns": "list",
+          "example_args": {},
+          "errors": [
+            "CAPABILITY_DENIED",
+            "UNSUPPORTED"
+          ]
+        },
+        {
+          "name": "start",
+          "description": "Start a stopped container.",
+          "args_schema": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id"
+            ],
+            "additionalProperties": false
+          },
+          "returns": "map",
+          "example_args": {
+            "id": "web"
+          },
+          "errors": [
+            "CAPABILITY_DENIED",
+            "INVALID_ARGUMENT",
+            "NOT_FOUND",
+            "UNSUPPORTED",
+            "OS_OPERATION_FAILED"
+          ]
+        },
+        {
+          "name": "stop",
+          "description": "Stop a running container.",
+          "args_schema": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "timeout": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "id"
+            ],
+            "additionalProperties": false
+          },
+          "returns": "map",
+          "example_args": {
+            "id": "web",
+            "timeout": 10
+          },
+          "errors": [
+            "CAPABILITY_DENIED",
+            "INVALID_ARGUMENT",
+            "NOT_FOUND",
+            "UNSUPPORTED",
+            "OS_OPERATION_FAILED"
+          ]
+        },
+        {
+          "name": "restart",
+          "description": "Restart a container.",
+          "args_schema": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "timeout": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "id"
+            ],
+            "additionalProperties": false
+          },
+          "returns": "map",
+          "example_args": {
+            "id": "web",
+            "timeout": 10
+          },
+          "errors": [
+            "CAPABILITY_DENIED",
+            "INVALID_ARGUMENT",
+            "NOT_FOUND",
+            "UNSUPPORTED",
+            "OS_OPERATION_FAILED"
+          ]
+        },
+        {
+          "name": "kill",
+          "description": "Kill a container immediately.",
+          "args_schema": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "timeout": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "id"
+            ],
+            "additionalProperties": false
+          },
+          "returns": "map",
+          "example_args": {
+            "id": "web",
+            "timeout": 5
+          },
+          "errors": [
+            "CAPABILITY_DENIED",
+            "INVALID_ARGUMENT",
+            "NOT_FOUND",
+            "UNSUPPORTED",
+            "OS_OPERATION_FAILED"
+          ]
+        },
+        {
+          "name": "remove",
+          "description": "Remove a container.",
+          "args_schema": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "force": {
+                "type": "boolean"
+              },
+              "volumes": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "id"
+            ],
+            "additionalProperties": false
+          },
+          "returns": "map",
+          "example_args": {
+            "id": "web",
+            "force": false,
+            "volumes": false
+          },
+          "errors": [
+            "CAPABILITY_DENIED",
+            "INVALID_ARGUMENT",
+            "NOT_FOUND",
+            "UNSUPPORTED",
+            "OS_OPERATION_FAILED"
+          ]
+        },
+        {
+          "name": "image_pull",
+          "description": "Pull a container image by name.",
+          "args_schema": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "force": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "name"
+            ],
+            "additionalProperties": false
+          },
+          "returns": "map",
+          "example_args": {
+            "name": "nginx:latest",
+            "force": false
+          },
+          "errors": [
+            "CAPABILITY_DENIED",
+            "INVALID_ARGUMENT",
+            "NOT_FOUND",
+            "UNSUPPORTED",
+            "OS_OPERATION_FAILED"
+          ]
+        },
+        {
+          "name": "image_remove",
+          "description": "Remove a local container image by name.",
+          "args_schema": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "force": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "name"
+            ],
+            "additionalProperties": false
+          },
+          "returns": "map",
+          "example_args": {
+            "name": "nginx:latest",
+            "force": false
+          },
+          "errors": [
+            "CAPABILITY_DENIED",
+            "INVALID_ARGUMENT",
+            "NOT_FOUND",
+            "UNSUPPORTED",
+            "OS_OPERATION_FAILED"
+          ]
+        },
+        {
+          "name": "volume_create",
+          "description": "Create a named container volume.",
+          "args_schema": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name"
+            ],
+            "additionalProperties": false
+          },
+          "returns": "map",
+          "example_args": {
+            "name": "web-data"
+          },
+          "errors": [
+            "CAPABILITY_DENIED",
+            "INVALID_ARGUMENT",
+            "NOT_FOUND",
+            "UNSUPPORTED",
+            "OS_OPERATION_FAILED"
+          ]
+        },
+        {
+          "name": "volume_remove",
+          "description": "Remove a named container volume.",
+          "args_schema": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name"
+            ],
+            "additionalProperties": false
+          },
+          "returns": "map",
+          "example_args": {
+            "name": "web-data"
+          },
+          "errors": [
+            "CAPABILITY_DENIED",
+            "INVALID_ARGUMENT",
+            "NOT_FOUND",
+            "UNSUPPORTED",
+            "OS_OPERATION_FAILED"
+          ]
+        },
+        {
+          "name": "network_create",
+          "description": "Create a named container network.",
+          "args_schema": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name"
+            ],
+            "additionalProperties": false
+          },
+          "returns": "map",
+          "example_args": {
+            "name": "backend"
+          },
+          "errors": [
+            "CAPABILITY_DENIED",
+            "INVALID_ARGUMENT",
+            "NOT_FOUND",
+            "UNSUPPORTED",
+            "OS_OPERATION_FAILED"
+          ]
+        },
+        {
+          "name": "network_remove",
+          "description": "Remove a named container network.",
+          "args_schema": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name"
+            ],
+            "additionalProperties": false
+          },
+          "returns": "map",
+          "example_args": {
+            "name": "backend"
+          },
+          "errors": [
+            "CAPABILITY_DENIED",
+            "INVALID_ARGUMENT",
+            "NOT_FOUND",
+            "UNSUPPORTED",
+            "OS_OPERATION_FAILED"
+          ]
+        },
+        {
+          "name": "create",
+          "description": "Create a container without starting it.",
+          "args_schema": {
+            "type": "object",
+            "properties": {
+              "image": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "command": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "env": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                }
+              },
+              "ports": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "host": {
+                      "type": "integer"
+                    },
+                    "container": {
+                      "type": "integer"
+                    },
+                    "protocol": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "host",
+                    "container"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "volumes": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "source": {
+                      "type": "string"
+                    },
+                    "target": {
+                      "type": "string"
+                    },
+                    "read_only": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "source",
+                    "target"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "labels": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                }
+              },
+              "network": {
+                "type": "string"
+              },
+              "restart": {
+                "type": "string"
+              },
+              "privileged": {
+                "type": "boolean"
+              },
+              "memory_limit_mb": {
+                "type": "integer"
+              },
+              "cpus": {
+                "type": "number"
+              },
+              "hostname": {
+                "type": "string"
+              },
+              "user": {
+                "type": "string"
+              },
+              "working_dir": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "image"
+            ],
+            "additionalProperties": false
+          },
+          "returns": "map",
+          "example_args": {
+            "image": "nginx:latest",
+            "name": "web",
+            "ports": [
+              {
+                "host": 8080,
+                "container": 80,
+                "protocol": "tcp"
+              }
+            ],
+            "volumes": [
+              {
+                "source": "web-data",
+                "target": "/usr/share/nginx/html",
+                "read_only": false
+              }
+            ],
+            "restart": "unless-stopped"
+          },
+          "errors": [
+            "CAPABILITY_DENIED",
+            "INVALID_ARGUMENT",
+            "NOT_FOUND",
+            "UNSUPPORTED",
+            "OS_OPERATION_FAILED"
+          ]
+        },
+        {
+          "name": "run",
+          "description": "Create and start a container.",
+          "args_schema": {
+            "type": "object",
+            "properties": {
+              "image": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "command": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "env": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                }
+              },
+              "ports": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "host": {
+                      "type": "integer"
+                    },
+                    "container": {
+                      "type": "integer"
+                    },
+                    "protocol": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "host",
+                    "container"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "volumes": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "source": {
+                      "type": "string"
+                    },
+                    "target": {
+                      "type": "string"
+                    },
+                    "read_only": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "source",
+                    "target"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "labels": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                }
+              },
+              "network": {
+                "type": "string"
+              },
+              "restart": {
+                "type": "string"
+              },
+              "privileged": {
+                "type": "boolean"
+              },
+              "memory_limit_mb": {
+                "type": "integer"
+              },
+              "cpus": {
+                "type": "number"
+              },
+              "hostname": {
+                "type": "string"
+              },
+              "user": {
+                "type": "string"
+              },
+              "working_dir": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "image"
+            ],
+            "additionalProperties": false
+          },
+          "returns": "map",
+          "example_args": {
+            "image": "nginx:latest",
+            "name": "web",
+            "ports": [
+              {
+                "host": 8080,
+                "container": 80,
+                "protocol": "tcp"
+              }
+            ],
+            "volumes": [
+              {
+                "source": "web-data",
+                "target": "/usr/share/nginx/html",
+                "read_only": false
+              }
+            ],
+            "restart": "unless-stopped"
+          },
+          "errors": [
+            "CAPABILITY_DENIED",
+            "INVALID_ARGUMENT",
+            "NOT_FOUND",
+            "UNSUPPORTED",
+            "OS_OPERATION_FAILED"
+          ]
+        }
+      ],
+      "examples": [
+        "panel.core.invoke(\"container.runtime\", \"list\", {\"all\": true, \"limit\": 50})",
+        "panel.core.invoke(\"container.runtime\", \"run\", {\"image\": \"nginx:latest\", \"name\": \"web\"})"
+      ]
+    },
+    {
+      "id": "database.client",
+      "title": "Database client operations",
+      "description": "Low-level database engine detection and connection-based client operations used by database service provider plugins. Queries and results are bounded and credentials are never logged or returned.",
+      "risk": "high",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64",
+        "windows/amd64"
+      ],
+      "requires_confirmation": true,
+      "operations": [
+        {
+          "name": "engines",
+          "description": "Detect locally available database client engines (mysql/mariadb, postgres).",
+          "args_schema": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": false
+          },
+          "returns": "list",
+          "example_args": {},
+          "errors": [
+            "CAPABILITY_DENIED",
+            "UNSUPPORTED"
+          ]
+        },
+        {
+          "name": "databases",
+          "description": "List databases available through a connection.",
+          "args_schema": {
+            "type": "object",
+            "properties": {
+              "connection": {
+                "type": "object",
+                "properties": {
+                  "engine": {
+                    "type": "string"
+                  },
+                  "host": {
+                    "type": "string"
+                  },
+                  "port": {
+                    "type": "integer"
+                  },
+                  "user": {
+                    "type": "string"
+                  },
+                  "password": {
+                    "type": "string"
+                  },
+                  "database": {
+                    "type": "string"
+                  },
+                  "socket": {
+                    "type": "string"
+                  },
+                  "ssl_mode": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "engine"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "connection"
+            ],
+            "additionalProperties": false
+          },
+          "returns": "list",
+          "example_args": {
+            "connection": {
+              "engine": "mysql",
+              "host": "127.0.0.1",
+              "port": 3306,
+              "user": "root",
+              "password": "<redacted>"
+            }
+          },
+          "errors": [
+            "CAPABILITY_DENIED",
+            "INVALID_ARGUMENT",
+            "NOT_FOUND",
+            "UNSUPPORTED"
+          ]
+        },
+        {
+          "name": "tables",
+          "description": "List tables in a database through a connection.",
+          "args_schema": {
+            "type": "object",
+            "properties": {
+              "connection": {
+                "type": "object",
+                "properties": {
+                  "engine": {
+                    "type": "string"
+                  },
+                  "host": {
+                    "type": "string"
+                  },
+                  "port": {
+                    "type": "integer"
+                  },
+                  "user": {
+                    "type": "string"
+                  },
+                  "password": {
+                    "type": "string"
+                  },
+                  "database": {
+                    "type": "string"
+                  },
+                  "socket": {
+                    "type": "string"
+                  },
+                  "ssl_mode": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "engine"
+                ],
+                "additionalProperties": false
+              },
+              "database": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "connection"
+            ],
+            "additionalProperties": false
+          },
+          "returns": "list",
+          "example_args": {
+            "connection": {
+              "engine": "mysql",
+              "host": "127.0.0.1",
+              "port": 3306,
+              "user": "root",
+              "password": "<redacted>",
+              "database": "app"
+            },
+            "database": "app"
+          },
+          "errors": [
+            "CAPABILITY_DENIED",
+            "INVALID_ARGUMENT",
+            "NOT_FOUND",
+            "UNSUPPORTED"
+          ]
+        },
+        {
+          "name": "users",
+          "description": "List database account names through a connection.",
+          "args_schema": {
+            "type": "object",
+            "properties": {
+              "connection": {
+                "type": "object",
+                "properties": {
+                  "engine": {
+                    "type": "string"
+                  },
+                  "host": {
+                    "type": "string"
+                  },
+                  "port": {
+                    "type": "integer"
+                  },
+                  "user": {
+                    "type": "string"
+                  },
+                  "password": {
+                    "type": "string"
+                  },
+                  "database": {
+                    "type": "string"
+                  },
+                  "socket": {
+                    "type": "string"
+                  },
+                  "ssl_mode": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "engine"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "connection"
+            ],
+            "additionalProperties": false
+          },
+          "returns": "list",
+          "example_args": {
+            "connection": {
+              "engine": "mysql",
+              "host": "127.0.0.1",
+              "port": 3306,
+              "user": "root",
+              "password": "<redacted>"
+            }
+          },
+          "errors": [
+            "CAPABILITY_DENIED",
+            "INVALID_ARGUMENT",
+            "NOT_FOUND",
+            "UNSUPPORTED"
+          ]
+        },
+        {
+          "name": "execute",
+          "description": "Execute one bounded SQL statement through a connection; results are bounded and never include credentials.",
+          "args_schema": {
+            "type": "object",
+            "properties": {
+              "connection": {
+                "type": "object",
+                "properties": {
+                  "engine": {
+                    "type": "string"
+                  },
+                  "host": {
+                    "type": "string"
+                  },
+                  "port": {
+                    "type": "integer"
+                  },
+                  "user": {
+                    "type": "string"
+                  },
+                  "password": {
+                    "type": "string"
+                  },
+                  "database": {
+                    "type": "string"
+                  },
+                  "socket": {
+                    "type": "string"
+                  },
+                  "ssl_mode": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "engine"
+                ],
+                "additionalProperties": false
+              },
+              "sql": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "connection",
+              "sql"
+            ],
+            "additionalProperties": false
+          },
+          "returns": "map",
+          "example_args": {
+            "connection": {
+              "engine": "mysql",
+              "host": "127.0.0.1",
+              "port": 3306,
+              "user": "root",
+              "password": "<redacted>",
+              "database": "app"
+            },
+            "sql": "SELECT id, name FROM users LIMIT 10"
+          },
+          "errors": [
+            "CAPABILITY_DENIED",
+            "INVALID_ARGUMENT",
+            "NOT_FOUND",
+            "UNSUPPORTED",
+            "OS_OPERATION_FAILED"
+          ]
+        }
+      ],
+      "examples": [
+        "panel.core.invoke(\"database.client\", \"engines\", {})",
+        "panel.core.invoke(\"database.client\", \"execute\", {\"connection\": {\"engine\": \"mysql\", \"host\": \"127.0.0.1\", \"port\": 3306, \"user\": \"root\", \"password\": \"<redacted>\", \"database\": \"app\"}, \"sql\": \"SELECT 1\"})"
+      ]
+    },
+    {
+      "id": "system.account.read",
+      "title": "Read local accounts",
+      "description": "List local OS users and groups through the OS adapter.",
+      "risk": "low",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64",
+        "windows/amd64"
+      ],
+      "requires_confirmation": false,
+      "operations": [
+        {
+          "name": "users",
+          "description": "List local OS users with uid, gid, home, shell and group membership.",
+          "args_schema": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": false
+          },
+          "returns": "list",
+          "example_args": {},
+          "errors": [
+            "CAPABILITY_DENIED",
+            "UNSUPPORTED"
+          ]
+        },
+        {
+          "name": "groups",
+          "description": "List local OS groups with gid and member names.",
+          "args_schema": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": false
+          },
+          "returns": "list",
+          "example_args": {},
+          "errors": [
+            "CAPABILITY_DENIED",
+            "UNSUPPORTED"
+          ]
+        }
+      ],
+      "examples": [
+        "panel.core.invoke(\"system.account.read\", \"users\", {})",
+        "panel.core.invoke(\"system.account.read\", \"groups\", {})"
+      ]
+    },
+    {
+      "id": "system.account.write",
+      "title": "Apply local account changes",
+      "description": "Create, update, delete, lock or unlock local OS users and create, delete or change local group membership through the OS adapter.",
+      "risk": "high",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64",
+        "windows/amd64"
+      ],
+      "requires_confirmation": true,
+      "operations": [
+        {
+          "name": "user_apply",
+          "description": "Apply a structured user change (create, update, delete, set_password, add_group, remove_group, lock or unlock).",
+          "args_schema": {
+            "type": "object",
+            "properties": {
+              "change": {
+                "type": "object",
+                "properties": {
+                  "action": {
+                    "type": "string",
+                    "enum": [
+                      "create",
+                      "update",
+                      "delete",
+                      "set_password",
+                      "add_group",
+                      "remove_group",
+                      "lock",
+                      "unlock"
+                    ]
+                  },
+                  "username": {
+                    "type": "string"
+                  },
+                  "uid": {
+                    "type": "string"
+                  },
+                  "gid": {
+                    "type": "string"
+                  },
+                  "home": {
+                    "type": "string"
+                  },
+                  "shell": {
+                    "type": "string"
+                  },
+                  "groups": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "password": {
+                    "type": "string"
+                  },
+                  "remove_home": {
+                    "type": "boolean"
+                  },
+                  "system": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "action",
+                  "username"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "change"
+            ],
+            "additionalProperties": false
+          },
+          "returns": "map",
+          "example_args": {
+            "change": {
+              "action": "create",
+              "username": "deploy",
+              "home": "/home/deploy",
+              "shell": "/bin/bash",
+              "password": "<redacted>"
+            }
+          },
+          "errors": [
+            "CAPABILITY_DENIED",
+            "INVALID_ARGUMENT",
+            "NOT_FOUND",
+            "UNSUPPORTED",
+            "CONFLICT",
+            "OS_OPERATION_FAILED"
+          ]
+        },
+        {
+          "name": "group_apply",
+          "description": "Apply a structured group change (create, delete, add_member or remove_member).",
+          "args_schema": {
+            "type": "object",
+            "properties": {
+              "change": {
+                "type": "object",
+                "properties": {
+                  "action": {
+                    "type": "string",
+                    "enum": [
+                      "create",
+                      "delete",
+                      "add_member",
+                      "remove_member"
+                    ]
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "gid": {
+                    "type": "string"
+                  },
+                  "member": {
+                    "type": "string"
+                  },
+                  "system": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "action",
+                  "name"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "change"
+            ],
+            "additionalProperties": false
+          },
+          "returns": "map",
+          "example_args": {
+            "change": {
+              "action": "create",
+              "name": "deployers"
+            }
+          },
+          "errors": [
+            "CAPABILITY_DENIED",
+            "INVALID_ARGUMENT",
+            "NOT_FOUND",
+            "UNSUPPORTED",
+            "CONFLICT",
+            "OS_OPERATION_FAILED"
+          ]
+        }
+      ],
+      "examples": [
+        "panel.core.invoke(\"system.account.write\", \"user_apply\", {\"change\": {\"action\": \"create\", \"username\": \"deploy\"}})",
+        "panel.core.invoke(\"system.account.write\", \"group_apply\", {\"change\": {\"action\": \"create\", \"name\": \"deployers\"}})"
+      ]
+    },
+    {
+      "id": "filesystem.stream",
+      "title": "Stream files in chunks",
+      "description": "Open owner-bound file handles and read or write bounded base64 chunks for large-file plugins. Handles expire and are bound to the owning plugin.",
+      "risk": "high",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64",
+        "windows/amd64"
+      ],
+      "requires_confirmation": true,
+      "operations": [
+        {
+          "name": "open_read",
+          "description": "Open a bounded read handle for a file and return its stream_id.",
+          "args_schema": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "path"
+            ],
+            "additionalProperties": false
+          },
+          "returns": "map",
+          "example_args": {
+            "path": "/var/backups/site.tar.gz"
+          },
+          "errors": [
+            "CAPABILITY_DENIED",
+            "INVALID_ARGUMENT",
+            "NOT_FOUND",
+            "UNSUPPORTED",
+            "REQUEST_TOO_LARGE",
+            "OS_OPERATION_FAILED"
+          ]
+        },
+        {
+          "name": "read",
+          "description": "Read the next bounded base64 chunk from an open stream; returns data and eof.",
+          "args_schema": {
+            "type": "object",
+            "properties": {
+              "stream_id": {
+                "type": "string"
+              },
+              "max_bytes": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "stream_id"
+            ],
+            "additionalProperties": false
+          },
+          "returns": "map",
+          "example_args": {
+            "stream_id": "stream-1",
+            "max_bytes": 65536
+          },
+          "errors": [
+            "CAPABILITY_DENIED",
+            "INVALID_ARGUMENT",
+            "NOT_FOUND",
+            "UNSUPPORTED",
+            "REQUEST_TOO_LARGE",
+            "OS_OPERATION_FAILED"
+          ]
+        },
+        {
+          "name": "open_write",
+          "description": "Open an owner-bound write handle for a file and return its stream_id.",
+          "args_schema": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string"
+              },
+              "mode": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "path"
+            ],
+            "additionalProperties": false
+          },
+          "returns": "map",
+          "example_args": {
+            "path": "/var/backups/site.tar.gz",
+            "mode": "0640"
+          },
+          "errors": [
+            "CAPABILITY_DENIED",
+            "INVALID_ARGUMENT",
+            "NOT_FOUND",
+            "UNSUPPORTED",
+            "REQUEST_TOO_LARGE",
+            "OS_OPERATION_FAILED"
+          ]
+        },
+        {
+          "name": "write",
+          "description": "Write one bounded base64 chunk to an open stream.",
+          "args_schema": {
+            "type": "object",
+            "properties": {
+              "stream_id": {
+                "type": "string"
+              },
+              "data_base64": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "stream_id",
+              "data_base64"
+            ],
+            "additionalProperties": false
+          },
+          "returns": "map",
+          "example_args": {
+            "stream_id": "stream-1",
+            "data_base64": "aGVsbG8="
+          },
+          "errors": [
+            "CAPABILITY_DENIED",
+            "INVALID_ARGUMENT",
+            "NOT_FOUND",
+            "UNSUPPORTED",
+            "REQUEST_TOO_LARGE",
+            "OS_OPERATION_FAILED"
+          ]
+        },
+        {
+          "name": "close",
+          "description": "Close an open stream handle and release its owner binding.",
+          "args_schema": {
+            "type": "object",
+            "properties": {
+              "stream_id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "stream_id"
+            ],
+            "additionalProperties": false
+          },
+          "returns": "map",
+          "example_args": {
+            "stream_id": "stream-1"
+          },
+          "errors": [
+            "CAPABILITY_DENIED",
+            "INVALID_ARGUMENT",
+            "NOT_FOUND",
+            "UNSUPPORTED"
+          ]
+        }
+      ],
+      "examples": [
+        "panel.core.invoke(\"filesystem.stream\", \"open_read\", {\"path\": \"/var/backups/site.tar.gz\"})",
+        "panel.core.invoke(\"filesystem.stream\", \"read\", {\"stream_id\": \"stream-1\", \"max_bytes\": 65536})"
+      ]
+    },
+    {
+      "id": "filesystem.archive",
+      "title": "Create and extract archives",
+      "description": "Create or extract tar, tar.gz and zip archives by streaming entries; traversal and symlink escapes are rejected.",
+      "risk": "high",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64",
+        "windows/amd64"
+      ],
+      "requires_confirmation": true,
+      "operations": [
+        {
+          "name": "create",
+          "description": "Create an archive by streaming the given source paths into the destination file.",
+          "args_schema": {
+            "type": "object",
+            "properties": {
+              "paths": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "destination": {
+                "type": "string"
+              },
+              "format": {
+                "type": "string",
+                "enum": [
+                  "tar",
+                  "tar.gz",
+                  "zip"
+                ]
+              }
+            },
+            "required": [
+              "paths",
+              "destination"
+            ],
+            "additionalProperties": false
+          },
+          "returns": "map",
+          "example_args": {
+            "paths": [
+              "/var/www/site"
+            ],
+            "destination": "/var/backups/site.tar.gz",
+            "format": "tar.gz"
+          },
+          "errors": [
+            "CAPABILITY_DENIED",
+            "INVALID_ARGUMENT",
+            "NOT_FOUND",
+            "UNSUPPORTED",
+            "REQUEST_TOO_LARGE",
+            "OS_OPERATION_FAILED"
+          ]
+        },
+        {
+          "name": "extract",
+          "description": "Extract an archive into a destination directory, rejecting traversal and symlink escapes.",
+          "args_schema": {
+            "type": "object",
+            "properties": {
+              "archive": {
+                "type": "string"
+              },
+              "destination": {
+                "type": "string"
+              },
+              "format": {
+                "type": "string",
+                "enum": [
+                  "tar",
+                  "tar.gz",
+                  "zip"
+                ]
+              }
+            },
+            "required": [
+              "archive",
+              "destination"
+            ],
+            "additionalProperties": false
+          },
+          "returns": "map",
+          "example_args": {
+            "archive": "/var/backups/site.tar.gz",
+            "destination": "/var/www/site",
+            "format": "tar.gz"
+          },
+          "errors": [
+            "CAPABILITY_DENIED",
+            "INVALID_ARGUMENT",
+            "NOT_FOUND",
+            "UNSUPPORTED",
+            "REQUEST_TOO_LARGE",
+            "OS_OPERATION_FAILED"
+          ]
+        }
+      ],
+      "examples": [
+        "panel.core.invoke(\"filesystem.archive\", \"create\", {\"paths\": [\"/var/www/site\"], \"destination\": \"/var/backups/site.tar.gz\", \"format\": \"tar.gz\"})",
+        "panel.core.invoke(\"filesystem.archive\", \"extract\", {\"archive\": \"/var/backups/site.tar.gz\", \"destination\": \"/var/www/site\"})"
+      ]
+    },
+    {
+      "id": "filesystem.copy",
+      "title": "Copy files and directories",
+      "description": "Copy a file or directory tree on the server, rejecting path traversal.",
+      "risk": "high",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64",
+        "windows/amd64"
+      ],
+      "requires_confirmation": true,
+      "operations": [
+        {
+          "name": "copy",
+          "description": "Copy a file or directory tree on the server, rejecting path traversal.",
+          "args_schema": {
+            "type": "object",
+            "properties": {
+              "source": {
+                "type": "string"
+              },
+              "destination": {
+                "type": "string"
+              },
+              "recursive": {
+                "type": "boolean"
+              },
+              "overwrite": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "source",
+              "destination"
+            ],
+            "additionalProperties": false
+          },
+          "returns": "map",
+          "example_args": {
+            "source": "/var/www/site",
+            "destination": "/var/www/site.bak",
+            "recursive": true,
+            "overwrite": false
+          },
+          "errors": [
+            "CAPABILITY_DENIED",
+            "INVALID_ARGUMENT",
+            "NOT_FOUND",
+            "UNSUPPORTED",
+            "REQUEST_TOO_LARGE",
+            "OS_OPERATION_FAILED"
+          ]
+        }
+      ],
+      "examples": [
+        "panel.core.invoke(\"filesystem.copy\", \"copy\", {\"source\": \"/var/www/site\", \"destination\": \"/var/www/site.bak\", \"recursive\": true, \"overwrite\": false})"
+      ]
+    },
+    {
+      "id": "filesystem.hash",
+      "title": "Hash a file",
+      "description": "Compute a streaming cryptographic hash of a file (sha256 default or sha512).",
+      "risk": "low",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64",
+        "windows/amd64"
+      ],
+      "requires_confirmation": false,
+      "operations": [
+        {
+          "name": "hash",
+          "description": "Compute a streaming cryptographic hash of a file (sha256 default or sha512).",
+          "args_schema": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string"
+              },
+              "algorithm": {
+                "type": "string",
+                "enum": [
+                  "sha256",
+                  "sha512"
+                ]
+              }
+            },
+            "required": [
+              "path"
+            ],
+            "additionalProperties": false
+          },
+          "returns": "map",
+          "example_args": {
+            "path": "/var/backups/site.tar.gz",
+            "algorithm": "sha256"
+          },
+          "errors": [
+            "CAPABILITY_DENIED",
+            "INVALID_ARGUMENT",
+            "NOT_FOUND",
+            "UNSUPPORTED",
+            "OS_OPERATION_FAILED"
+          ]
+        }
+      ],
+      "examples": [
+        "panel.core.invoke(\"filesystem.hash\", \"hash\", {\"path\": \"/var/backups/site.tar.gz\", \"algorithm\": \"sha256\"})"
+      ]
+    },
+    {
+      "id": "filesystem.transfer",
+      "title": "Create transfer download and upload URLs",
+      "description": "Create short-lived HMAC-signed URLs for large downloads and one-time size-limited uploads served at /api/v1/transfers/{token}. Token URLs are bearer secrets and are redacted from access logs.",
+      "risk": "high",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64",
+        "windows/amd64"
+      ],
+      "requires_confirmation": true,
+      "operations": [
+        {
+          "name": "create_download",
+          "description": "Create a short-lived HMAC-signed GET URL for downloading a file.",
+          "args_schema": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string"
+              },
+              "expires_in_seconds": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "path"
+            ],
+            "additionalProperties": false
+          },
+          "returns": "map",
+          "example_args": {
+            "path": "/var/backups/site.tar.gz",
+            "expires_in_seconds": 300
+          },
+          "errors": [
+            "CAPABILITY_DENIED",
+            "INVALID_ARGUMENT",
+            "NOT_FOUND",
+            "UNSUPPORTED",
+            "REQUEST_TOO_LARGE",
+            "OS_OPERATION_FAILED"
+          ]
+        },
+        {
+          "name": "create_upload",
+          "description": "Create a short-lived HMAC-signed one-time PUT URL for uploading a file with an optional max size.",
+          "args_schema": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string"
+              },
+              "overwrite": {
+                "type": "boolean"
+              },
+              "mode": {
+                "type": "string"
+              },
+              "expires_in_seconds": {
+                "type": "integer"
+              },
+              "max_bytes": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "path"
+            ],
+            "additionalProperties": false
+          },
+          "returns": "map",
+          "example_args": {
+            "path": "/var/backups/upload.tar.gz",
+            "overwrite": false,
+            "mode": "0640",
+            "expires_in_seconds": 300,
+            "max_bytes": 104857600
+          },
+          "errors": [
+            "CAPABILITY_DENIED",
+            "INVALID_ARGUMENT",
+            "NOT_FOUND",
+            "UNSUPPORTED",
+            "REQUEST_TOO_LARGE",
+            "OS_OPERATION_FAILED"
+          ]
+        }
+      ],
+      "examples": [
+        "panel.core.invoke(\"filesystem.transfer\", \"create_download\", {\"path\": \"/var/backups/site.tar.gz\", \"expires_in_seconds\": 300})",
+        "panel.core.invoke(\"filesystem.transfer\", \"create_upload\", {\"path\": \"/var/backups/upload.tar.gz\", \"overwrite\": false, \"expires_in_seconds\": 300, \"max_bytes\": 104857600})"
+      ]
+    },
+    {
+      "id": "container.read",
+      "title": "Read containers",
+      "description": "Plugin-provided service capability: read container runtime status, containers, logs, images, volumes and networks, backed by core container.runtime.",
+      "risk": "low",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64",
+        "windows/amd64"
+      ],
+      "requires_confirmation": false,
+      "operations": [
+        {
+          "name": "status",
+          "description": "Return container runtime availability and backend status.",
+          "args_schema": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": false
+          },
+          "returns": "map",
+          "example_args": {},
+          "errors": [
+            "CAPABILITY_DENIED",
+            "UNSUPPORTED"
+          ]
+        },
+        {
+          "name": "list",
+          "description": "List containers with id, name, image, state, status and ports.",
+          "args_schema": {
+            "type": "object",
+            "properties": {
+              "all": {
+                "type": "boolean"
+              },
+              "limit": {
+                "type": "integer"
+              }
+            },
+            "additionalProperties": false
+          },
+          "returns": "list",
+          "example_args": {
+            "all": true,
+            "limit": 50
+          },
+          "errors": [
+            "CAPABILITY_DENIED",
+            "INVALID_ARGUMENT",
+            "NOT_FOUND",
+            "UNSUPPORTED"
+          ]
+        },
+        {
+          "name": "inspect",
+          "description": "Inspect one container by id or name.",
+          "args_schema": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id"
+            ],
+            "additionalProperties": false
+          },
+          "returns": "map",
+          "example_args": {
+            "id": "web"
+          },
+          "errors": [
+            "CAPABILITY_DENIED",
+            "INVALID_ARGUMENT",
+            "NOT_FOUND",
+            "UNSUPPORTED"
+          ]
+        },
+        {
+          "name": "logs",
+          "description": "Read bounded container logs by id or name, optionally bounded by tail lines and timestamps.",
+          "args_schema": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "tail": {
+                "type": "integer"
+              },
+              "timestamps": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "id"
+            ],
+            "additionalProperties": false
+          },
+          "returns": "map",
+          "example_args": {
+            "id": "web",
+            "tail": 100,
+            "timestamps": false
+          },
+          "errors": [
+            "CAPABILITY_DENIED",
+            "INVALID_ARGUMENT",
+            "NOT_FOUND",
+            "UNSUPPORTED"
+          ]
+        },
+        {
+          "name": "images",
+          "description": "List local container images.",
+          "args_schema": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": false
+          },
+          "returns": "list",
+          "example_args": {},
+          "errors": [
+            "CAPABILITY_DENIED",
+            "UNSUPPORTED"
+          ]
+        },
+        {
+          "name": "volumes",
+          "description": "List container volumes.",
+          "args_schema": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": false
+          },
+          "returns": "list",
+          "example_args": {},
+          "errors": [
+            "CAPABILITY_DENIED",
+            "UNSUPPORTED"
+          ]
+        },
+        {
+          "name": "networks",
+          "description": "List container networks.",
+          "args_schema": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": false
+          },
+          "returns": "list",
+          "example_args": {},
+          "errors": [
+            "CAPABILITY_DENIED",
+            "UNSUPPORTED"
+          ]
+        }
+      ],
+      "examples": [
+        "panel.core.invoke(\"container.read\", \"status\", {})",
+        "panel.core.invoke(\"container.read\", \"list\", {\"all\": true, \"limit\": 50})"
+      ],
+      "provider": true
+    },
+    {
+      "id": "container.control",
+      "title": "Control containers and runtime resources",
+      "description": "Plugin-provided service capability: start, stop, restart, kill or remove containers and manage images, volumes and networks, backed by core container.runtime.",
+      "risk": "high",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64",
+        "windows/amd64"
+      ],
+      "requires_confirmation": true,
+      "operations": [
+        {
+          "name": "start",
+          "description": "Start a stopped container.",
+          "args_schema": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id"
+            ],
+            "additionalProperties": false
+          },
+          "returns": "map",
+          "example_args": {
+            "id": "web"
+          },
+          "errors": [
+            "CAPABILITY_DENIED",
+            "INVALID_ARGUMENT",
+            "NOT_FOUND",
+            "UNSUPPORTED",
+            "OS_OPERATION_FAILED"
+          ]
+        },
+        {
+          "name": "stop",
+          "description": "Stop a running container.",
+          "args_schema": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "timeout": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "id"
+            ],
+            "additionalProperties": false
+          },
+          "returns": "map",
+          "example_args": {
+            "id": "web",
+            "timeout": 10
+          },
+          "errors": [
+            "CAPABILITY_DENIED",
+            "INVALID_ARGUMENT",
+            "NOT_FOUND",
+            "UNSUPPORTED",
+            "OS_OPERATION_FAILED"
+          ]
+        },
+        {
+          "name": "restart",
+          "description": "Restart a container.",
+          "args_schema": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "timeout": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "id"
+            ],
+            "additionalProperties": false
+          },
+          "returns": "map",
+          "example_args": {
+            "id": "web",
+            "timeout": 10
+          },
+          "errors": [
+            "CAPABILITY_DENIED",
+            "INVALID_ARGUMENT",
+            "NOT_FOUND",
+            "UNSUPPORTED",
+            "OS_OPERATION_FAILED"
+          ]
+        },
+        {
+          "name": "kill",
+          "description": "Kill a container immediately.",
+          "args_schema": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "timeout": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "id"
+            ],
+            "additionalProperties": false
+          },
+          "returns": "map",
+          "example_args": {
+            "id": "web",
+            "timeout": 5
+          },
+          "errors": [
+            "CAPABILITY_DENIED",
+            "INVALID_ARGUMENT",
+            "NOT_FOUND",
+            "UNSUPPORTED",
+            "OS_OPERATION_FAILED"
+          ]
+        },
+        {
+          "name": "remove",
+          "description": "Remove a container.",
+          "args_schema": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "force": {
+                "type": "boolean"
+              },
+              "volumes": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "id"
+            ],
+            "additionalProperties": false
+          },
+          "returns": "map",
+          "example_args": {
+            "id": "web",
+            "force": false,
+            "volumes": false
+          },
+          "errors": [
+            "CAPABILITY_DENIED",
+            "INVALID_ARGUMENT",
+            "NOT_FOUND",
+            "UNSUPPORTED",
+            "OS_OPERATION_FAILED"
+          ]
+        },
+        {
+          "name": "image_pull",
+          "description": "Pull a container image by name.",
+          "args_schema": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "force": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "name"
+            ],
+            "additionalProperties": false
+          },
+          "returns": "map",
+          "example_args": {
+            "name": "nginx:latest",
+            "force": false
+          },
+          "errors": [
+            "CAPABILITY_DENIED",
+            "INVALID_ARGUMENT",
+            "NOT_FOUND",
+            "UNSUPPORTED",
+            "OS_OPERATION_FAILED"
+          ]
+        },
+        {
+          "name": "image_remove",
+          "description": "Remove a local container image by name.",
+          "args_schema": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "force": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "name"
+            ],
+            "additionalProperties": false
+          },
+          "returns": "map",
+          "example_args": {
+            "name": "nginx:latest",
+            "force": false
+          },
+          "errors": [
+            "CAPABILITY_DENIED",
+            "INVALID_ARGUMENT",
+            "NOT_FOUND",
+            "UNSUPPORTED",
+            "OS_OPERATION_FAILED"
+          ]
+        },
+        {
+          "name": "volume_create",
+          "description": "Create a named container volume.",
+          "args_schema": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name"
+            ],
+            "additionalProperties": false
+          },
+          "returns": "map",
+          "example_args": {
+            "name": "web-data"
+          },
+          "errors": [
+            "CAPABILITY_DENIED",
+            "INVALID_ARGUMENT",
+            "NOT_FOUND",
+            "UNSUPPORTED",
+            "OS_OPERATION_FAILED"
+          ]
+        },
+        {
+          "name": "volume_remove",
+          "description": "Remove a named container volume.",
+          "args_schema": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name"
+            ],
+            "additionalProperties": false
+          },
+          "returns": "map",
+          "example_args": {
+            "name": "web-data"
+          },
+          "errors": [
+            "CAPABILITY_DENIED",
+            "INVALID_ARGUMENT",
+            "NOT_FOUND",
+            "UNSUPPORTED",
+            "OS_OPERATION_FAILED"
+          ]
+        },
+        {
+          "name": "network_create",
+          "description": "Create a named container network.",
+          "args_schema": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name"
+            ],
+            "additionalProperties": false
+          },
+          "returns": "map",
+          "example_args": {
+            "name": "backend"
+          },
+          "errors": [
+            "CAPABILITY_DENIED",
+            "INVALID_ARGUMENT",
+            "NOT_FOUND",
+            "UNSUPPORTED",
+            "OS_OPERATION_FAILED"
+          ]
+        },
+        {
+          "name": "network_remove",
+          "description": "Remove a named container network.",
+          "args_schema": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name"
+            ],
+            "additionalProperties": false
+          },
+          "returns": "map",
+          "example_args": {
+            "name": "backend"
+          },
+          "errors": [
+            "CAPABILITY_DENIED",
+            "INVALID_ARGUMENT",
+            "NOT_FOUND",
+            "UNSUPPORTED",
+            "OS_OPERATION_FAILED"
+          ]
+        }
+      ],
+      "examples": [
+        "panel.core.invoke(\"container.control\", \"restart\", {\"id\": \"web\", \"timeout\": 10})",
+        "panel.core.invoke(\"container.control\", \"image_pull\", {\"name\": \"nginx:latest\", \"force\": false})"
+      ],
+      "provider": true
+    },
+    {
+      "id": "container.create",
+      "title": "Create or run containers",
+      "description": "Plugin-provided service capability: create or run containers with image, ports, volumes, environment and resource limits, backed by core container.runtime.",
+      "risk": "high",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64",
+        "windows/amd64"
+      ],
+      "requires_confirmation": true,
+      "operations": [
+        {
+          "name": "create",
+          "description": "Create a container without starting it.",
+          "args_schema": {
+            "type": "object",
+            "properties": {
+              "image": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "command": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "env": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                }
+              },
+              "ports": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "host": {
+                      "type": "integer"
+                    },
+                    "container": {
+                      "type": "integer"
+                    },
+                    "protocol": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "host",
+                    "container"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "volumes": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "source": {
+                      "type": "string"
+                    },
+                    "target": {
+                      "type": "string"
+                    },
+                    "read_only": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "source",
+                    "target"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "labels": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                }
+              },
+              "network": {
+                "type": "string"
+              },
+              "restart": {
+                "type": "string"
+              },
+              "privileged": {
+                "type": "boolean"
+              },
+              "memory_limit_mb": {
+                "type": "integer"
+              },
+              "cpus": {
+                "type": "number"
+              },
+              "hostname": {
+                "type": "string"
+              },
+              "user": {
+                "type": "string"
+              },
+              "working_dir": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "image"
+            ],
+            "additionalProperties": false
+          },
+          "returns": "map",
+          "example_args": {
+            "image": "nginx:latest",
+            "name": "web",
+            "ports": [
+              {
+                "host": 8080,
+                "container": 80,
+                "protocol": "tcp"
+              }
+            ],
+            "volumes": [
+              {
+                "source": "web-data",
+                "target": "/usr/share/nginx/html",
+                "read_only": false
+              }
+            ],
+            "restart": "unless-stopped"
+          },
+          "errors": [
+            "CAPABILITY_DENIED",
+            "INVALID_ARGUMENT",
+            "NOT_FOUND",
+            "UNSUPPORTED",
+            "OS_OPERATION_FAILED"
+          ]
+        },
+        {
+          "name": "run",
+          "description": "Create and start a container.",
+          "args_schema": {
+            "type": "object",
+            "properties": {
+              "image": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "command": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "env": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                }
+              },
+              "ports": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "host": {
+                      "type": "integer"
+                    },
+                    "container": {
+                      "type": "integer"
+                    },
+                    "protocol": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "host",
+                    "container"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "volumes": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "source": {
+                      "type": "string"
+                    },
+                    "target": {
+                      "type": "string"
+                    },
+                    "read_only": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "source",
+                    "target"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "labels": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                }
+              },
+              "network": {
+                "type": "string"
+              },
+              "restart": {
+                "type": "string"
+              },
+              "privileged": {
+                "type": "boolean"
+              },
+              "memory_limit_mb": {
+                "type": "integer"
+              },
+              "cpus": {
+                "type": "number"
+              },
+              "hostname": {
+                "type": "string"
+              },
+              "user": {
+                "type": "string"
+              },
+              "working_dir": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "image"
+            ],
+            "additionalProperties": false
+          },
+          "returns": "map",
+          "example_args": {
+            "image": "nginx:latest",
+            "name": "web",
+            "ports": [
+              {
+                "host": 8080,
+                "container": 80,
+                "protocol": "tcp"
+              }
+            ],
+            "volumes": [
+              {
+                "source": "web-data",
+                "target": "/usr/share/nginx/html",
+                "read_only": false
+              }
+            ],
+            "restart": "unless-stopped"
+          },
+          "errors": [
+            "CAPABILITY_DENIED",
+            "INVALID_ARGUMENT",
+            "NOT_FOUND",
+            "UNSUPPORTED",
+            "OS_OPERATION_FAILED"
+          ]
+        }
+      ],
+      "examples": [
+        "panel.core.invoke(\"container.create\", \"run\", {\"image\": \"nginx:latest\", \"name\": \"web\", \"ports\": [{\"host\": 8080, \"container\": 80, \"protocol\": \"tcp\"}]})"
+      ],
+      "provider": true
+    },
+    {
+      "id": "database.read",
+      "title": "Read database metadata",
+      "description": "Plugin-provided service capability: list engines, databases, tables and users through core database.client.",
+      "risk": "low",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64",
+        "windows/amd64"
+      ],
+      "requires_confirmation": false,
+      "operations": [
+        {
+          "name": "engines",
+          "description": "Detect locally available database client engines (mysql/mariadb, postgres).",
+          "args_schema": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": false
+          },
+          "returns": "list",
+          "example_args": {},
+          "errors": [
+            "CAPABILITY_DENIED",
+            "UNSUPPORTED"
+          ]
+        },
+        {
+          "name": "databases",
+          "description": "List databases available through a connection.",
+          "args_schema": {
+            "type": "object",
+            "properties": {
+              "connection": {
+                "type": "object",
+                "properties": {
+                  "engine": {
+                    "type": "string"
+                  },
+                  "host": {
+                    "type": "string"
+                  },
+                  "port": {
+                    "type": "integer"
+                  },
+                  "user": {
+                    "type": "string"
+                  },
+                  "password": {
+                    "type": "string"
+                  },
+                  "database": {
+                    "type": "string"
+                  },
+                  "socket": {
+                    "type": "string"
+                  },
+                  "ssl_mode": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "engine"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "connection"
+            ],
+            "additionalProperties": false
+          },
+          "returns": "list",
+          "example_args": {
+            "connection": {
+              "engine": "mysql",
+              "host": "127.0.0.1",
+              "port": 3306,
+              "user": "root",
+              "password": "<redacted>"
+            }
+          },
+          "errors": [
+            "CAPABILITY_DENIED",
+            "INVALID_ARGUMENT",
+            "NOT_FOUND",
+            "UNSUPPORTED"
+          ]
+        },
+        {
+          "name": "tables",
+          "description": "List tables in a database through a connection.",
+          "args_schema": {
+            "type": "object",
+            "properties": {
+              "connection": {
+                "type": "object",
+                "properties": {
+                  "engine": {
+                    "type": "string"
+                  },
+                  "host": {
+                    "type": "string"
+                  },
+                  "port": {
+                    "type": "integer"
+                  },
+                  "user": {
+                    "type": "string"
+                  },
+                  "password": {
+                    "type": "string"
+                  },
+                  "database": {
+                    "type": "string"
+                  },
+                  "socket": {
+                    "type": "string"
+                  },
+                  "ssl_mode": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "engine"
+                ],
+                "additionalProperties": false
+              },
+              "database": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "connection"
+            ],
+            "additionalProperties": false
+          },
+          "returns": "list",
+          "example_args": {
+            "connection": {
+              "engine": "mysql",
+              "host": "127.0.0.1",
+              "port": 3306,
+              "user": "root",
+              "password": "<redacted>",
+              "database": "app"
+            },
+            "database": "app"
+          },
+          "errors": [
+            "CAPABILITY_DENIED",
+            "INVALID_ARGUMENT",
+            "NOT_FOUND",
+            "UNSUPPORTED"
+          ]
+        },
+        {
+          "name": "users",
+          "description": "List database account names through a connection.",
+          "args_schema": {
+            "type": "object",
+            "properties": {
+              "connection": {
+                "type": "object",
+                "properties": {
+                  "engine": {
+                    "type": "string"
+                  },
+                  "host": {
+                    "type": "string"
+                  },
+                  "port": {
+                    "type": "integer"
+                  },
+                  "user": {
+                    "type": "string"
+                  },
+                  "password": {
+                    "type": "string"
+                  },
+                  "database": {
+                    "type": "string"
+                  },
+                  "socket": {
+                    "type": "string"
+                  },
+                  "ssl_mode": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "engine"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "connection"
+            ],
+            "additionalProperties": false
+          },
+          "returns": "list",
+          "example_args": {
+            "connection": {
+              "engine": "mysql",
+              "host": "127.0.0.1",
+              "port": 3306,
+              "user": "root",
+              "password": "<redacted>"
+            }
+          },
+          "errors": [
+            "CAPABILITY_DENIED",
+            "INVALID_ARGUMENT",
+            "NOT_FOUND",
+            "UNSUPPORTED"
+          ]
+        }
+      ],
+      "examples": [
+        "panel.core.invoke(\"database.read\", \"engines\", {})",
+        "panel.core.invoke(\"database.read\", \"databases\", {\"connection\": {\"engine\": \"mysql\", \"host\": \"127.0.0.1\", \"port\": 3306, \"user\": \"root\", \"password\": \"<redacted>\"}})"
+      ],
+      "provider": true
+    },
+    {
+      "id": "database.manage",
+      "title": "Execute database statements",
+      "description": "Plugin-provided service capability: execute bounded SQL statements through core database.client.",
+      "risk": "high",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64",
+        "windows/amd64"
+      ],
+      "requires_confirmation": true,
+      "operations": [
+        {
+          "name": "execute",
+          "description": "Execute one bounded SQL statement through a connection; results are bounded and never include credentials.",
+          "args_schema": {
+            "type": "object",
+            "properties": {
+              "connection": {
+                "type": "object",
+                "properties": {
+                  "engine": {
+                    "type": "string"
+                  },
+                  "host": {
+                    "type": "string"
+                  },
+                  "port": {
+                    "type": "integer"
+                  },
+                  "user": {
+                    "type": "string"
+                  },
+                  "password": {
+                    "type": "string"
+                  },
+                  "database": {
+                    "type": "string"
+                  },
+                  "socket": {
+                    "type": "string"
+                  },
+                  "ssl_mode": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "engine"
+                ],
+                "additionalProperties": false
+              },
+              "sql": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "connection",
+              "sql"
+            ],
+            "additionalProperties": false
+          },
+          "returns": "map",
+          "example_args": {
+            "connection": {
+              "engine": "mysql",
+              "host": "127.0.0.1",
+              "port": 3306,
+              "user": "root",
+              "password": "<redacted>",
+              "database": "app"
+            },
+            "sql": "SELECT id, name FROM users LIMIT 10"
+          },
+          "errors": [
+            "CAPABILITY_DENIED",
+            "INVALID_ARGUMENT",
+            "NOT_FOUND",
+            "UNSUPPORTED",
+            "OS_OPERATION_FAILED"
+          ]
+        }
+      ],
+      "examples": [
+        "panel.core.invoke(\"database.manage\", \"execute\", {\"connection\": {\"engine\": \"mysql\", \"host\": \"127.0.0.1\", \"port\": 3306, \"user\": \"root\", \"password\": \"<redacted>\", \"database\": \"app\"}, \"sql\": \"SELECT 1\"})"
+      ],
+      "provider": true
+    },
+    {
+      "id": "system.user.read",
+      "title": "List OS users",
+      "description": "Plugin-provided service capability: list local OS users through core system.account.read.",
+      "risk": "low",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64",
+        "windows/amd64"
+      ],
+      "requires_confirmation": false,
+      "operations": [
+        {
+          "name": "list",
+          "description": "List local OS users with uid, gid, home, shell and group membership.",
+          "args_schema": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": false
+          },
+          "returns": "list",
+          "example_args": {},
+          "errors": [
+            "CAPABILITY_DENIED",
+            "UNSUPPORTED"
+          ]
+        }
+      ],
+      "examples": [
+        "panel.core.invoke(\"system.user.read\", \"list\", {})"
+      ],
+      "provider": true
+    },
+    {
+      "id": "system.user.write",
+      "title": "Apply OS user changes",
+      "description": "Plugin-provided service capability: apply a structured local user change through core system.account.write.",
+      "risk": "high",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64",
+        "windows/amd64"
+      ],
+      "requires_confirmation": true,
+      "operations": [
+        {
+          "name": "apply",
+          "description": "Apply a structured user change (create, update, delete, set_password, add_group, remove_group, lock or unlock).",
+          "args_schema": {
+            "type": "object",
+            "properties": {
+              "change": {
+                "type": "object",
+                "properties": {
+                  "action": {
+                    "type": "string",
+                    "enum": [
+                      "create",
+                      "update",
+                      "delete",
+                      "set_password",
+                      "add_group",
+                      "remove_group",
+                      "lock",
+                      "unlock"
+                    ]
+                  },
+                  "username": {
+                    "type": "string"
+                  },
+                  "uid": {
+                    "type": "string"
+                  },
+                  "gid": {
+                    "type": "string"
+                  },
+                  "home": {
+                    "type": "string"
+                  },
+                  "shell": {
+                    "type": "string"
+                  },
+                  "groups": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "password": {
+                    "type": "string"
+                  },
+                  "remove_home": {
+                    "type": "boolean"
+                  },
+                  "system": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "action",
+                  "username"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "change"
+            ],
+            "additionalProperties": false
+          },
+          "returns": "map",
+          "example_args": {
+            "change": {
+              "action": "create",
+              "username": "deploy",
+              "home": "/home/deploy",
+              "shell": "/bin/bash",
+              "password": "<redacted>"
+            }
+          },
+          "errors": [
+            "CAPABILITY_DENIED",
+            "INVALID_ARGUMENT",
+            "NOT_FOUND",
+            "UNSUPPORTED",
+            "CONFLICT",
+            "OS_OPERATION_FAILED"
+          ]
+        }
+      ],
+      "examples": [
+        "panel.core.invoke(\"system.user.write\", \"apply\", {\"change\": {\"action\": \"create\", \"username\": \"deploy\"}})"
+      ],
+      "provider": true
+    },
+    {
+      "id": "system.group.read",
+      "title": "List OS groups",
+      "description": "Plugin-provided service capability: list local OS groups through core system.account.read.",
+      "risk": "low",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64",
+        "windows/amd64"
+      ],
+      "requires_confirmation": false,
+      "operations": [
+        {
+          "name": "list",
+          "description": "List local OS groups with gid and member names.",
+          "args_schema": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": false
+          },
+          "returns": "list",
+          "example_args": {},
+          "errors": [
+            "CAPABILITY_DENIED",
+            "UNSUPPORTED"
+          ]
+        }
+      ],
+      "examples": [
+        "panel.core.invoke(\"system.group.read\", \"list\", {})"
+      ],
+      "provider": true
+    },
+    {
+      "id": "system.group.write",
+      "title": "Apply OS group changes",
+      "description": "Plugin-provided service capability: apply a structured local group change through core system.account.write.",
+      "risk": "high",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64",
+        "windows/amd64"
+      ],
+      "requires_confirmation": true,
+      "operations": [
+        {
+          "name": "apply",
+          "description": "Apply a structured group change (create, delete, add_member or remove_member).",
+          "args_schema": {
+            "type": "object",
+            "properties": {
+              "change": {
+                "type": "object",
+                "properties": {
+                  "action": {
+                    "type": "string",
+                    "enum": [
+                      "create",
+                      "delete",
+                      "add_member",
+                      "remove_member"
+                    ]
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "gid": {
+                    "type": "string"
+                  },
+                  "member": {
+                    "type": "string"
+                  },
+                  "system": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "action",
+                  "name"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "change"
+            ],
+            "additionalProperties": false
+          },
+          "returns": "map",
+          "example_args": {
+            "change": {
+              "action": "create",
+              "name": "deployers"
+            }
+          },
+          "errors": [
+            "CAPABILITY_DENIED",
+            "INVALID_ARGUMENT",
+            "NOT_FOUND",
+            "UNSUPPORTED",
+            "CONFLICT",
+            "OS_OPERATION_FAILED"
+          ]
+        }
+      ],
+      "examples": [
+        "panel.core.invoke(\"system.group.write\", \"apply\", {\"change\": {\"action\": \"create\", \"name\": \"deployers\"}})"
+      ],
+      "provider": true
+    },
+    {
+      "id": "backup.stream",
+      "title": "Stream backup files",
+      "description": "Plugin-provided service capability: open, read, write and close chunked backup streams through core filesystem.stream.",
+      "risk": "high",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64",
+        "windows/amd64"
+      ],
+      "requires_confirmation": true,
+      "operations": [
+        {
+          "name": "open_read",
+          "description": "Open a bounded read handle for a file and return its stream_id.",
+          "args_schema": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "path"
+            ],
+            "additionalProperties": false
+          },
+          "returns": "map",
+          "example_args": {
+            "path": "/var/backups/site.tar.gz"
+          },
+          "errors": [
+            "CAPABILITY_DENIED",
+            "INVALID_ARGUMENT",
+            "NOT_FOUND",
+            "UNSUPPORTED",
+            "REQUEST_TOO_LARGE",
+            "OS_OPERATION_FAILED"
+          ]
+        },
+        {
+          "name": "read",
+          "description": "Read the next bounded base64 chunk from an open stream; returns data and eof.",
+          "args_schema": {
+            "type": "object",
+            "properties": {
+              "stream_id": {
+                "type": "string"
+              },
+              "max_bytes": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "stream_id"
+            ],
+            "additionalProperties": false
+          },
+          "returns": "map",
+          "example_args": {
+            "stream_id": "stream-1",
+            "max_bytes": 65536
+          },
+          "errors": [
+            "CAPABILITY_DENIED",
+            "INVALID_ARGUMENT",
+            "NOT_FOUND",
+            "UNSUPPORTED",
+            "REQUEST_TOO_LARGE",
+            "OS_OPERATION_FAILED"
+          ]
+        },
+        {
+          "name": "close",
+          "description": "Close an open stream handle and release its owner binding.",
+          "args_schema": {
+            "type": "object",
+            "properties": {
+              "stream_id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "stream_id"
+            ],
+            "additionalProperties": false
+          },
+          "returns": "map",
+          "example_args": {
+            "stream_id": "stream-1"
+          },
+          "errors": [
+            "CAPABILITY_DENIED",
+            "INVALID_ARGUMENT",
+            "NOT_FOUND",
+            "UNSUPPORTED"
+          ]
+        },
+        {
+          "name": "open_write",
+          "description": "Open an owner-bound write handle for a file and return its stream_id.",
+          "args_schema": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string"
+              },
+              "mode": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "path"
+            ],
+            "additionalProperties": false
+          },
+          "returns": "map",
+          "example_args": {
+            "path": "/var/backups/site.tar.gz",
+            "mode": "0640"
+          },
+          "errors": [
+            "CAPABILITY_DENIED",
+            "INVALID_ARGUMENT",
+            "NOT_FOUND",
+            "UNSUPPORTED",
+            "REQUEST_TOO_LARGE",
+            "OS_OPERATION_FAILED"
+          ]
+        },
+        {
+          "name": "write",
+          "description": "Write one bounded base64 chunk to an open stream.",
+          "args_schema": {
+            "type": "object",
+            "properties": {
+              "stream_id": {
+                "type": "string"
+              },
+              "data_base64": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "stream_id",
+              "data_base64"
+            ],
+            "additionalProperties": false
+          },
+          "returns": "map",
+          "example_args": {
+            "stream_id": "stream-1",
+            "data_base64": "aGVsbG8="
+          },
+          "errors": [
+            "CAPABILITY_DENIED",
+            "INVALID_ARGUMENT",
+            "NOT_FOUND",
+            "UNSUPPORTED",
+            "REQUEST_TOO_LARGE",
+            "OS_OPERATION_FAILED"
+          ]
+        }
+      ],
+      "examples": [
+        "panel.core.invoke(\"backup.stream\", \"open_read\", {\"path\": \"/var/backups/site.tar.gz\"})",
+        "panel.core.invoke(\"backup.stream\", \"read\", {\"stream_id\": \"stream-1\", \"max_bytes\": 65536})"
+      ],
+      "provider": true
+    },
+    {
+      "id": "backup.archive",
+      "title": "Create and extract backup archives",
+      "description": "Plugin-provided service capability: create and extract backup archives through core filesystem.archive.",
+      "risk": "high",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64",
+        "windows/amd64"
+      ],
+      "requires_confirmation": true,
+      "operations": [
+        {
+          "name": "create",
+          "description": "Create an archive by streaming the given source paths into the destination file.",
+          "args_schema": {
+            "type": "object",
+            "properties": {
+              "paths": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "destination": {
+                "type": "string"
+              },
+              "format": {
+                "type": "string",
+                "enum": [
+                  "tar",
+                  "tar.gz",
+                  "zip"
+                ]
+              }
+            },
+            "required": [
+              "paths",
+              "destination"
+            ],
+            "additionalProperties": false
+          },
+          "returns": "map",
+          "example_args": {
+            "paths": [
+              "/var/www/site"
+            ],
+            "destination": "/var/backups/site.tar.gz",
+            "format": "tar.gz"
+          },
+          "errors": [
+            "CAPABILITY_DENIED",
+            "INVALID_ARGUMENT",
+            "NOT_FOUND",
+            "UNSUPPORTED",
+            "REQUEST_TOO_LARGE",
+            "OS_OPERATION_FAILED"
+          ]
+        },
+        {
+          "name": "extract",
+          "description": "Extract an archive into a destination directory, rejecting traversal and symlink escapes.",
+          "args_schema": {
+            "type": "object",
+            "properties": {
+              "archive": {
+                "type": "string"
+              },
+              "destination": {
+                "type": "string"
+              },
+              "format": {
+                "type": "string",
+                "enum": [
+                  "tar",
+                  "tar.gz",
+                  "zip"
+                ]
+              }
+            },
+            "required": [
+              "archive",
+              "destination"
+            ],
+            "additionalProperties": false
+          },
+          "returns": "map",
+          "example_args": {
+            "archive": "/var/backups/site.tar.gz",
+            "destination": "/var/www/site",
+            "format": "tar.gz"
+          },
+          "errors": [
+            "CAPABILITY_DENIED",
+            "INVALID_ARGUMENT",
+            "NOT_FOUND",
+            "UNSUPPORTED",
+            "REQUEST_TOO_LARGE",
+            "OS_OPERATION_FAILED"
+          ]
+        }
+      ],
+      "examples": [
+        "panel.core.invoke(\"backup.archive\", \"create\", {\"paths\": [\"/var/www/site\"], \"destination\": \"/var/backups/site.tar.gz\", \"format\": \"tar.gz\"})"
+      ],
+      "provider": true
+    },
+    {
+      "id": "backup.transfer",
+      "title": "Create backup transfer URLs",
+      "description": "Plugin-provided service capability: create signed backup download and one-time upload URLs through core filesystem.transfer.",
+      "risk": "high",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64",
+        "windows/amd64"
+      ],
+      "requires_confirmation": true,
+      "operations": [
+        {
+          "name": "create_download",
+          "description": "Create a short-lived HMAC-signed GET URL for downloading a file.",
+          "args_schema": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string"
+              },
+              "expires_in_seconds": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "path"
+            ],
+            "additionalProperties": false
+          },
+          "returns": "map",
+          "example_args": {
+            "path": "/var/backups/site.tar.gz",
+            "expires_in_seconds": 300
+          },
+          "errors": [
+            "CAPABILITY_DENIED",
+            "INVALID_ARGUMENT",
+            "NOT_FOUND",
+            "UNSUPPORTED",
+            "REQUEST_TOO_LARGE",
+            "OS_OPERATION_FAILED"
+          ]
+        },
+        {
+          "name": "create_upload",
+          "description": "Create a short-lived HMAC-signed one-time PUT URL for uploading a file with an optional max size.",
+          "args_schema": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string"
+              },
+              "overwrite": {
+                "type": "boolean"
+              },
+              "mode": {
+                "type": "string"
+              },
+              "expires_in_seconds": {
+                "type": "integer"
+              },
+              "max_bytes": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "path"
+            ],
+            "additionalProperties": false
+          },
+          "returns": "map",
+          "example_args": {
+            "path": "/var/backups/upload.tar.gz",
+            "overwrite": false,
+            "mode": "0640",
+            "expires_in_seconds": 300,
+            "max_bytes": 104857600
+          },
+          "errors": [
+            "CAPABILITY_DENIED",
+            "INVALID_ARGUMENT",
+            "NOT_FOUND",
+            "UNSUPPORTED",
+            "REQUEST_TOO_LARGE",
+            "OS_OPERATION_FAILED"
+          ]
+        }
+      ],
+      "examples": [
+        "panel.core.invoke(\"backup.transfer\", \"create_download\", {\"path\": \"/var/backups/site.tar.gz\", \"expires_in_seconds\": 300})"
+      ],
+      "provider": true
+    },
+    {
+      "id": "backup.copy",
+      "title": "Copy backup files",
+      "description": "Plugin-provided service capability: copy backup files or trees through core filesystem.copy.",
+      "risk": "high",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64",
+        "windows/amd64"
+      ],
+      "requires_confirmation": true,
+      "operations": [
+        {
+          "name": "copy",
+          "description": "Copy a file or directory tree on the server, rejecting path traversal.",
+          "args_schema": {
+            "type": "object",
+            "properties": {
+              "source": {
+                "type": "string"
+              },
+              "destination": {
+                "type": "string"
+              },
+              "recursive": {
+                "type": "boolean"
+              },
+              "overwrite": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "source",
+              "destination"
+            ],
+            "additionalProperties": false
+          },
+          "returns": "map",
+          "example_args": {
+            "source": "/var/www/site",
+            "destination": "/var/www/site.bak",
+            "recursive": true,
+            "overwrite": false
+          },
+          "errors": [
+            "CAPABILITY_DENIED",
+            "INVALID_ARGUMENT",
+            "NOT_FOUND",
+            "UNSUPPORTED",
+            "REQUEST_TOO_LARGE",
+            "OS_OPERATION_FAILED"
+          ]
+        }
+      ],
+      "examples": [
+        "panel.core.invoke(\"backup.copy\", \"copy\", {\"source\": \"/var/backups/site.tar.gz\", \"destination\": \"/var/backups/site.copy.tar.gz\", \"recursive\": false, \"overwrite\": false})"
+      ],
+      "provider": true
+    },
+    {
+      "id": "backup.hash",
+      "title": "Hash backup files",
+      "description": "Plugin-provided service capability: hash backup files through core filesystem.hash.",
+      "risk": "low",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64",
+        "windows/amd64"
+      ],
+      "requires_confirmation": false,
+      "operations": [
+        {
+          "name": "hash",
+          "description": "Compute a streaming cryptographic hash of a file (sha256 default or sha512).",
+          "args_schema": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string"
+              },
+              "algorithm": {
+                "type": "string",
+                "enum": [
+                  "sha256",
+                  "sha512"
+                ]
+              }
+            },
+            "required": [
+              "path"
+            ],
+            "additionalProperties": false
+          },
+          "returns": "map",
+          "example_args": {
+            "path": "/var/backups/site.tar.gz",
+            "algorithm": "sha256"
+          },
+          "errors": [
+            "CAPABILITY_DENIED",
+            "INVALID_ARGUMENT",
+            "NOT_FOUND",
+            "UNSUPPORTED",
+            "OS_OPERATION_FAILED"
+          ]
+        }
+      ],
+      "examples": [
+        "panel.core.invoke(\"backup.hash\", \"hash\", {\"path\": \"/var/backups/site.tar.gz\", \"algorithm\": \"sha256\"})"
+      ],
+      "provider": true
     }
   ]
 }

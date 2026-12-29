@@ -168,3 +168,19 @@ func (a unsupportedAdapter) PackageQuery(ctx context.Context, name string) (Pack
 func (a unsupportedAdapter) PackageInstall(ctx context.Context, name string) (string, *errs.Error) {
 	return "", a.unsupported(contract.CapPackageInstall)
 }
+
+func (a unsupportedAdapter) Users(ctx context.Context) ([]UserInfo, *errs.Error) {
+	return nil, a.unsupported(contract.CapUserList)
+}
+
+func (a unsupportedAdapter) Groups(ctx context.Context) ([]GroupInfo, *errs.Error) {
+	return nil, a.unsupported(contract.CapGroupList)
+}
+
+func (a unsupportedAdapter) UserApply(ctx context.Context, change UserChange) *errs.Error {
+	return a.unsupported(contract.CapUserApply)
+}
+
+func (a unsupportedAdapter) GroupApply(ctx context.Context, change GroupChange) *errs.Error {
+	return a.unsupported(contract.CapGroupApply)
+}

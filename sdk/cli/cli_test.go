@@ -211,6 +211,78 @@ func TestBuildRejectsUnknownHostCall(t *testing.T) {
 	}
 }
 
+func TestProviderPluginMayForwardDynamicOperation(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "provider")
+	if err := os.MkdirAll(filepath.Join(dir, "source"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	manifestJSON := `{
+  "schema_version": 1,
+  "id": "dev.example.provider",
+  "name": "Example provider",
+  "version": "1.0.0",
+  "description": "Provider plugin used by SDK tests.",
+  "vendor": "NexPanel",
+  "api_version": "1",
+  "min_core_version": "0.1.0",
+  "platforms": ["linux/amd64", "linux/arm64", "windows/amd64"],
+  "entrypoints": {"provide": "provide"},
+  "capabilities": ["container.runtime"],
+  "provides": [
+    {"capability": "container.read", "version": "1.0.0", "entrypoint": "provide", "operations": ["status", "list"]}
+  ],
+  "limits": {}
+}`
+	if err := os.WriteFile(filepath.Join(dir, "plugin.json"), []byte(manifestJSON), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	source := `import panel.core
+
+export fn provide(call: map) -> Result {
+    return panel.core.invoke("container.runtime", call.operation, call.args);
+}
+`
+	if err := os.WriteFile(filepath.Join(dir, "source", "main.nxs"), []byte(source), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	code, out, errOut := runCLI(t, "plugin", "test", "--dir", dir)
+	if code != 0 {
+		t.Fatalf("provider plugin with literal capability and dynamic operation must pass: %s%s", out, errOut)
+	}
+
+	// A dynamic capability is never accepted, even for providers.
+	badSource := `import panel.core
+
+export fn provide(call: map) -> Result {
+    return panel.core.invoke(call.capability, call.operation, call.args);
+}
+`
+	if err := os.WriteFile(filepath.Join(dir, "source", "main.nxs"), []byte(badSource), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	code, _, errOut = runCLI(t, "plugin", "test", "--dir", dir)
+	if code == 0 || !strings.Contains(errOut, "string literal capability") {
+		t.Fatalf("provider dynamic capability must be rejected, got code=%d stderr=%s", code, errOut)
+	}
+}
+
+func TestOrdinaryPluginRejectsDynamicOperation(t *testing.T) {
+	dir := mustInit(t, "hello")
+	source := `import panel.core
+
+export fn hello(args: map) -> Result {
+    return panel.core.invoke("system.info.read", args.operation, {});
+}
+`
+	if err := os.WriteFile(filepath.Join(dir, "source", "main.nxs"), []byte(source), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	code, _, errOut := runCLI(t, "plugin", "test", "--dir", dir)
+	if code == 0 || !strings.Contains(errOut, "string literal capability and operation") {
+		t.Fatalf("ordinary plugin dynamic operation must be rejected, got code=%d stderr=%s", code, errOut)
+	}
+}
+
 func TestValidateRejectsStaleModuleAndForbiddenFiles(t *testing.T) {
 	dir := mustInit(t, "hello")
 	code, out, errOut := runCLI(t, "plugin", "build", "--dir", dir)
@@ -316,6 +388,9 @@ func TestAPIListAndExplain(t *testing.T) {
 	if !strings.Contains(out, "system.info.read") || !strings.Contains(out, "filesystem.write") {
 		t.Fatalf("api list missing capabilities: %s", out)
 	}
+	if !strings.Contains(out, "container.runtime") || !strings.Contains(out, "backup.stream") {
+		t.Fatalf("api list missing new capabilities: %s", out)
+	}
 	code, out, _ = runCLI(t, "plugin", "api", "list", "--json")
 	if code != 0 {
 		t.Fatalf("api list --json failed")
@@ -338,6 +413,10 @@ func TestAPIListAndExplain(t *testing.T) {
 	code, out, _ = runCLI(t, "plugin", "api", "explain", "panel.core.invoke")
 	if code != 0 || !strings.Contains(out, "panel.core.invoke(capability: string") {
 		t.Fatalf("api explain host call failed: %s", out)
+	}
+	code, out, errOut = runCLI(t, "plugin", "api", "explain", "backup.stream")
+	if code != 0 || !strings.Contains(out, "Provider: plugin") || !strings.Contains(out, "open_read") {
+		t.Fatalf("api explain provider capability failed: %s%s", out, errOut)
 	}
 }
 

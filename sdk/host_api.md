@@ -31,46 +31,69 @@ Declaring a capability in plugin.json is a request, not a grant. Installation re
 
 ## Capability summary
 
-| Capability | Risk | Confirmation | Platforms | Operations |
-|---|---|---|---|---|
-| `system.info.read` | low | false | linux/amd64, linux/arm64, windows/amd64 | `identity` |
-| `system.capabilities.read` | low | false | linux/amd64, linux/arm64, windows/amd64 | `list` |
-| `system.metrics.read` | low | false | linux/amd64, linux/arm64, windows/amd64 | `metrics` |
-| `system.disk.read` | low | false | linux/amd64, linux/arm64, windows/amd64 | `list` |
-| `system.process.read` | low | false | linux/amd64, linux/arm64, windows/amd64 | `list` |
-| `system.process.signal` | high | true | linux/amd64, linux/arm64, windows/amd64 | `signal` |
-| `system.service.read` | low | false | linux/amd64, linux/arm64, windows/amd64 | `list` |
-| `system.service.control` | high | true | linux/amd64, linux/arm64, windows/amd64 | `control` |
-| `system.network.read` | low | false | linux/amd64, linux/arm64, windows/amd64 | `interfaces` `routes` |
-| `system.network.apply` | high | true | linux/amd64, linux/arm64 | `apply` `confirm` `rollback` |
-| `system.firewall.read` | low | false | linux/amd64, linux/arm64, windows/amd64 | `status` |
-| `system.firewall.apply` | high | true | linux/amd64, linux/arm64 | `apply` `confirm` `rollback` |
-| `system.scheduler.read` | low | false | linux/amd64, linux/arm64, windows/amd64 | `list` |
-| `system.scheduler.apply` | high | true | linux/amd64, linux/arm64, windows/amd64 | `apply` |
-| `package.query` | low | false | linux/amd64, linux/arm64, windows/amd64 | `query` `managers` |
-| `package.install` | high | true | linux/amd64, linux/arm64, windows/amd64 | `install` |
-| `filesystem.list` | low | false | linux/amd64, linux/arm64, windows/amd64 | `list` |
-| `filesystem.stat` | low | false | linux/amd64, linux/arm64, windows/amd64 | `stat` |
-| `filesystem.read` | low | false | linux/amd64, linux/arm64, windows/amd64 | `read` |
-| `filesystem.write` | high | true | linux/amd64, linux/arm64, windows/amd64 | `write` |
-| `filesystem.mkdir` | medium | false | linux/amd64, linux/arm64, windows/amd64 | `mkdir` |
-| `filesystem.delete` | high | true | linux/amd64, linux/arm64, windows/amd64 | `delete` |
-| `filesystem.rename` | medium | false | linux/amd64, linux/arm64, windows/amd64 | `rename` |
-| `filesystem.permissions.read` | low | false | linux/amd64, linux/arm64, windows/amd64 | `read` |
-| `filesystem.permissions.write` | high | true | linux/amd64, linux/arm64, windows/amd64 | `write` |
-| `filesystem.acl.read` | low | false | linux/amd64, linux/arm64, windows/amd64 | `read` |
-| `filesystem.acl.write` | high | true | linux/amd64, linux/arm64, windows/amd64 | `write` |
-| `tasks.read` | low | false | linux/amd64, linux/arm64, windows/amd64 | `list` `get` `logs` |
-| `tasks.cancel` | medium | false | linux/amd64, linux/arm64, windows/amd64 | `cancel` |
-| `logs.read` | low | false | linux/amd64, linux/arm64, windows/amd64 | `list` `read` |
-| `market.read` | low | false | linux/amd64, linux/arm64, windows/amd64 | `sources` `plugins` `status` |
-| `market.manage` | medium | false | linux/amd64, linux/arm64, windows/amd64 | `add_source` `remove_source` |
-| `market.refresh` | low | false | linux/amd64, linux/arm64, windows/amd64 | `refresh` |
-| `plugin.install` | high | true | linux/amd64, linux/arm64, windows/amd64 | `install` |
-| `plugin.update` | high | true | linux/amd64, linux/arm64, windows/amd64 | `update` `rollback` `enable` `disable` |
-| `plugin.read` | low | false | linux/amd64, linux/arm64, windows/amd64 | `list` `get` |
-| `update.read` | low | false | linux/amd64, linux/arm64, windows/amd64 | `check` |
-| `update.apply` | high | true | linux/amd64, linux/arm64, windows/amd64 | `apply` |
+| Capability | Risk | Confirmation | Provider | Platforms | Operations |
+|---|---|---|---|---|---|
+| `system.info.read` | low | false |  | linux/amd64, linux/arm64, windows/amd64 | `identity` |
+| `system.capabilities.read` | low | false |  | linux/amd64, linux/arm64, windows/amd64 | `list` |
+| `system.metrics.read` | low | false |  | linux/amd64, linux/arm64, windows/amd64 | `metrics` |
+| `system.disk.read` | low | false |  | linux/amd64, linux/arm64, windows/amd64 | `list` |
+| `system.process.read` | low | false |  | linux/amd64, linux/arm64, windows/amd64 | `list` |
+| `system.process.signal` | high | true |  | linux/amd64, linux/arm64, windows/amd64 | `signal` |
+| `system.service.read` | low | false |  | linux/amd64, linux/arm64, windows/amd64 | `list` |
+| `system.service.control` | high | true |  | linux/amd64, linux/arm64, windows/amd64 | `control` |
+| `system.network.read` | low | false |  | linux/amd64, linux/arm64, windows/amd64 | `interfaces` `routes` |
+| `system.network.apply` | high | true |  | linux/amd64, linux/arm64 | `apply` `confirm` `rollback` |
+| `system.firewall.read` | low | false |  | linux/amd64, linux/arm64, windows/amd64 | `status` |
+| `system.firewall.apply` | high | true |  | linux/amd64, linux/arm64 | `apply` `confirm` `rollback` |
+| `system.scheduler.read` | low | false |  | linux/amd64, linux/arm64, windows/amd64 | `list` |
+| `system.scheduler.apply` | high | true |  | linux/amd64, linux/arm64, windows/amd64 | `apply` |
+| `package.query` | low | false |  | linux/amd64, linux/arm64, windows/amd64 | `query` `managers` |
+| `package.install` | high | true |  | linux/amd64, linux/arm64, windows/amd64 | `install` |
+| `filesystem.list` | low | false |  | linux/amd64, linux/arm64, windows/amd64 | `list` |
+| `filesystem.stat` | low | false |  | linux/amd64, linux/arm64, windows/amd64 | `stat` |
+| `filesystem.read` | low | false |  | linux/amd64, linux/arm64, windows/amd64 | `read` |
+| `filesystem.write` | high | true |  | linux/amd64, linux/arm64, windows/amd64 | `write` |
+| `filesystem.mkdir` | medium | false |  | linux/amd64, linux/arm64, windows/amd64 | `mkdir` |
+| `filesystem.delete` | high | true |  | linux/amd64, linux/arm64, windows/amd64 | `delete` |
+| `filesystem.rename` | medium | false |  | linux/amd64, linux/arm64, windows/amd64 | `rename` |
+| `filesystem.permissions.read` | low | false |  | linux/amd64, linux/arm64, windows/amd64 | `read` |
+| `filesystem.permissions.write` | high | true |  | linux/amd64, linux/arm64, windows/amd64 | `write` |
+| `filesystem.acl.read` | low | false |  | linux/amd64, linux/arm64, windows/amd64 | `read` |
+| `filesystem.acl.write` | high | true |  | linux/amd64, linux/arm64, windows/amd64 | `write` |
+| `tasks.read` | low | false |  | linux/amd64, linux/arm64, windows/amd64 | `list` `get` `logs` |
+| `tasks.cancel` | medium | false |  | linux/amd64, linux/arm64, windows/amd64 | `cancel` |
+| `logs.read` | low | false |  | linux/amd64, linux/arm64, windows/amd64 | `list` `read` |
+| `market.read` | low | false |  | linux/amd64, linux/arm64, windows/amd64 | `sources` `plugins` `status` |
+| `market.manage` | medium | false |  | linux/amd64, linux/arm64, windows/amd64 | `add_source` `remove_source` |
+| `market.refresh` | low | false |  | linux/amd64, linux/arm64, windows/amd64 | `refresh` |
+| `plugin.install` | high | true |  | linux/amd64, linux/arm64, windows/amd64 | `install` |
+| `plugin.update` | high | true |  | linux/amd64, linux/arm64, windows/amd64 | `update` `rollback` `enable` `disable` |
+| `plugin.read` | low | false |  | linux/amd64, linux/arm64, windows/amd64 | `list` `get` |
+| `update.read` | low | false |  | linux/amd64, linux/arm64, windows/amd64 | `check` |
+| `update.apply` | high | true |  | linux/amd64, linux/arm64, windows/amd64 | `apply` |
+| `container.runtime` | high | true |  | linux/amd64, linux/arm64, windows/amd64 | `status` `list` `inspect` `logs` `images` `volumes` `networks` `start` `stop` `restart` `kill` `remove` `image_pull` `image_remove` `volume_create` `volume_remove` `network_create` `network_remove` `create` `run` |
+| `database.client` | high | true |  | linux/amd64, linux/arm64, windows/amd64 | `engines` `databases` `tables` `users` `execute` |
+| `system.account.read` | low | false |  | linux/amd64, linux/arm64, windows/amd64 | `users` `groups` |
+| `system.account.write` | high | true |  | linux/amd64, linux/arm64, windows/amd64 | `user_apply` `group_apply` |
+| `filesystem.stream` | high | true |  | linux/amd64, linux/arm64, windows/amd64 | `open_read` `read` `open_write` `write` `close` |
+| `filesystem.archive` | high | true |  | linux/amd64, linux/arm64, windows/amd64 | `create` `extract` |
+| `filesystem.copy` | high | true |  | linux/amd64, linux/arm64, windows/amd64 | `copy` |
+| `filesystem.hash` | low | false |  | linux/amd64, linux/arm64, windows/amd64 | `hash` |
+| `filesystem.transfer` | high | true |  | linux/amd64, linux/arm64, windows/amd64 | `create_download` `create_upload` |
+| `container.read` | low | false | plugin | linux/amd64, linux/arm64, windows/amd64 | `status` `list` `inspect` `logs` `images` `volumes` `networks` |
+| `container.control` | high | true | plugin | linux/amd64, linux/arm64, windows/amd64 | `start` `stop` `restart` `kill` `remove` `image_pull` `image_remove` `volume_create` `volume_remove` `network_create` `network_remove` |
+| `container.create` | high | true | plugin | linux/amd64, linux/arm64, windows/amd64 | `create` `run` |
+| `database.read` | low | false | plugin | linux/amd64, linux/arm64, windows/amd64 | `engines` `databases` `tables` `users` |
+| `database.manage` | high | true | plugin | linux/amd64, linux/arm64, windows/amd64 | `execute` |
+| `system.user.read` | low | false | plugin | linux/amd64, linux/arm64, windows/amd64 | `list` |
+| `system.user.write` | high | true | plugin | linux/amd64, linux/arm64, windows/amd64 | `apply` |
+| `system.group.read` | low | false | plugin | linux/amd64, linux/arm64, windows/amd64 | `list` |
+| `system.group.write` | high | true | plugin | linux/amd64, linux/arm64, windows/amd64 | `apply` |
+| `backup.stream` | high | true | plugin | linux/amd64, linux/arm64, windows/amd64 | `open_read` `read` `close` `open_write` `write` |
+| `backup.archive` | high | true | plugin | linux/amd64, linux/arm64, windows/amd64 | `create` `extract` |
+| `backup.transfer` | high | true | plugin | linux/amd64, linux/arm64, windows/amd64 | `create_download` `create_upload` |
+| `backup.copy` | high | true | plugin | linux/amd64, linux/arm64, windows/amd64 | `copy` |
+| `backup.hash` | low | false | plugin | linux/amd64, linux/arm64, windows/amd64 | `hash` |
 
 ## Capability details
 
@@ -1077,5 +1100,1047 @@ Example:
 
 ```text
 panel.core.invoke("update.apply", "apply", {"version": "1.2.0"})
+```
+
+### `container.runtime`
+
+Container runtime operations
+
+Low-level Docker/Podman runtime operations used by container service provider plugins: container lifecycle, image, volume and network management. Still requires administrator approval when requested by a non-provider plugin.
+
+- Risk: **high**
+- Requires confirmation: `true`
+- Platforms: `linux/amd64`, `linux/arm64`, `windows/amd64`
+
+Operations:
+
+- `status` — Return container runtime availability and backend status.
+  - Example args: `{}`
+  - Errors: `CAPABILITY_DENIED`, `UNSUPPORTED`
+- `list` — List containers with id, name, image, state, status and ports.
+  - Example args: `{
+            "all": true,
+            "limit": 50
+          }`
+  - Errors: `CAPABILITY_DENIED`, `INVALID_ARGUMENT`, `NOT_FOUND`, `UNSUPPORTED`
+- `inspect` — Inspect one container by id or name.
+  - Example args: `{
+            "id": "web"
+          }`
+  - Errors: `CAPABILITY_DENIED`, `INVALID_ARGUMENT`, `NOT_FOUND`, `UNSUPPORTED`
+- `logs` — Read bounded container logs by id or name, optionally bounded by tail lines and timestamps.
+  - Example args: `{
+            "id": "web",
+            "tail": 100,
+            "timestamps": false
+          }`
+  - Errors: `CAPABILITY_DENIED`, `INVALID_ARGUMENT`, `NOT_FOUND`, `UNSUPPORTED`
+- `images` — List local container images.
+  - Example args: `{}`
+  - Errors: `CAPABILITY_DENIED`, `UNSUPPORTED`
+- `volumes` — List container volumes.
+  - Example args: `{}`
+  - Errors: `CAPABILITY_DENIED`, `UNSUPPORTED`
+- `networks` — List container networks.
+  - Example args: `{}`
+  - Errors: `CAPABILITY_DENIED`, `UNSUPPORTED`
+- `start` — Start a stopped container.
+  - Example args: `{
+            "id": "web"
+          }`
+  - Errors: `CAPABILITY_DENIED`, `INVALID_ARGUMENT`, `NOT_FOUND`, `UNSUPPORTED`, `OS_OPERATION_FAILED`
+- `stop` — Stop a running container.
+  - Example args: `{
+            "id": "web",
+            "timeout": 10
+          }`
+  - Errors: `CAPABILITY_DENIED`, `INVALID_ARGUMENT`, `NOT_FOUND`, `UNSUPPORTED`, `OS_OPERATION_FAILED`
+- `restart` — Restart a container.
+  - Example args: `{
+            "id": "web",
+            "timeout": 10
+          }`
+  - Errors: `CAPABILITY_DENIED`, `INVALID_ARGUMENT`, `NOT_FOUND`, `UNSUPPORTED`, `OS_OPERATION_FAILED`
+- `kill` — Kill a container immediately.
+  - Example args: `{
+            "id": "web",
+            "timeout": 5
+          }`
+  - Errors: `CAPABILITY_DENIED`, `INVALID_ARGUMENT`, `NOT_FOUND`, `UNSUPPORTED`, `OS_OPERATION_FAILED`
+- `remove` — Remove a container.
+  - Example args: `{
+            "id": "web",
+            "force": false,
+            "volumes": false
+          }`
+  - Errors: `CAPABILITY_DENIED`, `INVALID_ARGUMENT`, `NOT_FOUND`, `UNSUPPORTED`, `OS_OPERATION_FAILED`
+- `image_pull` — Pull a container image by name.
+  - Example args: `{
+            "name": "nginx:latest",
+            "force": false
+          }`
+  - Errors: `CAPABILITY_DENIED`, `INVALID_ARGUMENT`, `NOT_FOUND`, `UNSUPPORTED`, `OS_OPERATION_FAILED`
+- `image_remove` — Remove a local container image by name.
+  - Example args: `{
+            "name": "nginx:latest",
+            "force": false
+          }`
+  - Errors: `CAPABILITY_DENIED`, `INVALID_ARGUMENT`, `NOT_FOUND`, `UNSUPPORTED`, `OS_OPERATION_FAILED`
+- `volume_create` — Create a named container volume.
+  - Example args: `{
+            "name": "web-data"
+          }`
+  - Errors: `CAPABILITY_DENIED`, `INVALID_ARGUMENT`, `NOT_FOUND`, `UNSUPPORTED`, `OS_OPERATION_FAILED`
+- `volume_remove` — Remove a named container volume.
+  - Example args: `{
+            "name": "web-data"
+          }`
+  - Errors: `CAPABILITY_DENIED`, `INVALID_ARGUMENT`, `NOT_FOUND`, `UNSUPPORTED`, `OS_OPERATION_FAILED`
+- `network_create` — Create a named container network.
+  - Example args: `{
+            "name": "backend"
+          }`
+  - Errors: `CAPABILITY_DENIED`, `INVALID_ARGUMENT`, `NOT_FOUND`, `UNSUPPORTED`, `OS_OPERATION_FAILED`
+- `network_remove` — Remove a named container network.
+  - Example args: `{
+            "name": "backend"
+          }`
+  - Errors: `CAPABILITY_DENIED`, `INVALID_ARGUMENT`, `NOT_FOUND`, `UNSUPPORTED`, `OS_OPERATION_FAILED`
+- `create` — Create a container without starting it.
+  - Example args: `{
+            "image": "nginx:latest",
+            "name": "web",
+            "ports": [
+              {
+                "host": 8080,
+                "container": 80,
+                "protocol": "tcp"
+              }
+            ],
+            "volumes": [
+              {
+                "source": "web-data",
+                "target": "/usr/share/nginx/html",
+                "read_only": false
+              }
+            ],
+            "restart": "unless-stopped"
+          }`
+  - Errors: `CAPABILITY_DENIED`, `INVALID_ARGUMENT`, `NOT_FOUND`, `UNSUPPORTED`, `OS_OPERATION_FAILED`
+- `run` — Create and start a container.
+  - Example args: `{
+            "image": "nginx:latest",
+            "name": "web",
+            "ports": [
+              {
+                "host": 8080,
+                "container": 80,
+                "protocol": "tcp"
+              }
+            ],
+            "volumes": [
+              {
+                "source": "web-data",
+                "target": "/usr/share/nginx/html",
+                "read_only": false
+              }
+            ],
+            "restart": "unless-stopped"
+          }`
+  - Errors: `CAPABILITY_DENIED`, `INVALID_ARGUMENT`, `NOT_FOUND`, `UNSUPPORTED`, `OS_OPERATION_FAILED`
+
+Example:
+
+```text
+panel.core.invoke("container.runtime", "list", {"all": true, "limit": 50})
+panel.core.invoke("container.runtime", "run", {"image": "nginx:latest", "name": "web"})
+```
+
+### `database.client`
+
+Database client operations
+
+Low-level database engine detection and connection-based client operations used by database service provider plugins. Queries and results are bounded and credentials are never logged or returned.
+
+- Risk: **high**
+- Requires confirmation: `true`
+- Platforms: `linux/amd64`, `linux/arm64`, `windows/amd64`
+
+Operations:
+
+- `engines` — Detect locally available database client engines (mysql/mariadb, postgres).
+  - Example args: `{}`
+  - Errors: `CAPABILITY_DENIED`, `UNSUPPORTED`
+- `databases` — List databases available through a connection.
+  - Example args: `{
+            "connection": {
+              "engine": "mysql",
+              "host": "127.0.0.1",
+              "port": 3306,
+              "user": "root",
+              "password": "<redacted>"
+            }
+          }`
+  - Errors: `CAPABILITY_DENIED`, `INVALID_ARGUMENT`, `NOT_FOUND`, `UNSUPPORTED`
+- `tables` — List tables in a database through a connection.
+  - Example args: `{
+            "connection": {
+              "engine": "mysql",
+              "host": "127.0.0.1",
+              "port": 3306,
+              "user": "root",
+              "password": "<redacted>",
+              "database": "app"
+            },
+            "database": "app"
+          }`
+  - Errors: `CAPABILITY_DENIED`, `INVALID_ARGUMENT`, `NOT_FOUND`, `UNSUPPORTED`
+- `users` — List database account names through a connection.
+  - Example args: `{
+            "connection": {
+              "engine": "mysql",
+              "host": "127.0.0.1",
+              "port": 3306,
+              "user": "root",
+              "password": "<redacted>"
+            }
+          }`
+  - Errors: `CAPABILITY_DENIED`, `INVALID_ARGUMENT`, `NOT_FOUND`, `UNSUPPORTED`
+- `execute` — Execute one bounded SQL statement through a connection; results are bounded and never include credentials.
+  - Example args: `{
+            "connection": {
+              "engine": "mysql",
+              "host": "127.0.0.1",
+              "port": 3306,
+              "user": "root",
+              "password": "<redacted>",
+              "database": "app"
+            },
+            "sql": "SELECT id, name FROM users LIMIT 10"
+          }`
+  - Errors: `CAPABILITY_DENIED`, `INVALID_ARGUMENT`, `NOT_FOUND`, `UNSUPPORTED`, `OS_OPERATION_FAILED`
+
+Example:
+
+```text
+panel.core.invoke("database.client", "engines", {})
+panel.core.invoke("database.client", "execute", {"connection": {"engine": "mysql", "host": "127.0.0.1", "port": 3306, "user": "root", "password": "<redacted>", "database": "app"}, "sql": "SELECT 1"})
+```
+
+### `system.account.read`
+
+Read local accounts
+
+List local OS users and groups through the OS adapter.
+
+- Risk: **low**
+- Requires confirmation: `false`
+- Platforms: `linux/amd64`, `linux/arm64`, `windows/amd64`
+
+Operations:
+
+- `users` — List local OS users with uid, gid, home, shell and group membership.
+  - Example args: `{}`
+  - Errors: `CAPABILITY_DENIED`, `UNSUPPORTED`
+- `groups` — List local OS groups with gid and member names.
+  - Example args: `{}`
+  - Errors: `CAPABILITY_DENIED`, `UNSUPPORTED`
+
+Example:
+
+```text
+panel.core.invoke("system.account.read", "users", {})
+panel.core.invoke("system.account.read", "groups", {})
+```
+
+### `system.account.write`
+
+Apply local account changes
+
+Create, update, delete, lock or unlock local OS users and create, delete or change local group membership through the OS adapter.
+
+- Risk: **high**
+- Requires confirmation: `true`
+- Platforms: `linux/amd64`, `linux/arm64`, `windows/amd64`
+
+Operations:
+
+- `user_apply` — Apply a structured user change (create, update, delete, set_password, add_group, remove_group, lock or unlock).
+  - Example args: `{
+            "change": {
+              "action": "create",
+              "username": "deploy",
+              "home": "/home/deploy",
+              "shell": "/bin/bash",
+              "password": "<redacted>"
+            }
+          }`
+  - Errors: `CAPABILITY_DENIED`, `INVALID_ARGUMENT`, `NOT_FOUND`, `UNSUPPORTED`, `CONFLICT`, `OS_OPERATION_FAILED`
+- `group_apply` — Apply a structured group change (create, delete, add_member or remove_member).
+  - Example args: `{
+            "change": {
+              "action": "create",
+              "name": "deployers"
+            }
+          }`
+  - Errors: `CAPABILITY_DENIED`, `INVALID_ARGUMENT`, `NOT_FOUND`, `UNSUPPORTED`, `CONFLICT`, `OS_OPERATION_FAILED`
+
+Example:
+
+```text
+panel.core.invoke("system.account.write", "user_apply", {"change": {"action": "create", "username": "deploy"}})
+panel.core.invoke("system.account.write", "group_apply", {"change": {"action": "create", "name": "deployers"}})
+```
+
+### `filesystem.stream`
+
+Stream files in chunks
+
+Open owner-bound file handles and read or write bounded base64 chunks for large-file plugins. Handles expire and are bound to the owning plugin.
+
+- Risk: **high**
+- Requires confirmation: `true`
+- Platforms: `linux/amd64`, `linux/arm64`, `windows/amd64`
+
+Operations:
+
+- `open_read` — Open a bounded read handle for a file and return its stream_id.
+  - Example args: `{
+            "path": "/var/backups/site.tar.gz"
+          }`
+  - Errors: `CAPABILITY_DENIED`, `INVALID_ARGUMENT`, `NOT_FOUND`, `UNSUPPORTED`, `REQUEST_TOO_LARGE`, `OS_OPERATION_FAILED`
+- `read` — Read the next bounded base64 chunk from an open stream; returns data and eof.
+  - Example args: `{
+            "stream_id": "stream-1",
+            "max_bytes": 65536
+          }`
+  - Errors: `CAPABILITY_DENIED`, `INVALID_ARGUMENT`, `NOT_FOUND`, `UNSUPPORTED`, `REQUEST_TOO_LARGE`, `OS_OPERATION_FAILED`
+- `open_write` — Open an owner-bound write handle for a file and return its stream_id.
+  - Example args: `{
+            "path": "/var/backups/site.tar.gz",
+            "mode": "0640"
+          }`
+  - Errors: `CAPABILITY_DENIED`, `INVALID_ARGUMENT`, `NOT_FOUND`, `UNSUPPORTED`, `REQUEST_TOO_LARGE`, `OS_OPERATION_FAILED`
+- `write` — Write one bounded base64 chunk to an open stream.
+  - Example args: `{
+            "stream_id": "stream-1",
+            "data_base64": "aGVsbG8="
+          }`
+  - Errors: `CAPABILITY_DENIED`, `INVALID_ARGUMENT`, `NOT_FOUND`, `UNSUPPORTED`, `REQUEST_TOO_LARGE`, `OS_OPERATION_FAILED`
+- `close` — Close an open stream handle and release its owner binding.
+  - Example args: `{
+            "stream_id": "stream-1"
+          }`
+  - Errors: `CAPABILITY_DENIED`, `INVALID_ARGUMENT`, `NOT_FOUND`, `UNSUPPORTED`
+
+Example:
+
+```text
+panel.core.invoke("filesystem.stream", "open_read", {"path": "/var/backups/site.tar.gz"})
+panel.core.invoke("filesystem.stream", "read", {"stream_id": "stream-1", "max_bytes": 65536})
+```
+
+### `filesystem.archive`
+
+Create and extract archives
+
+Create or extract tar, tar.gz and zip archives by streaming entries; traversal and symlink escapes are rejected.
+
+- Risk: **high**
+- Requires confirmation: `true`
+- Platforms: `linux/amd64`, `linux/arm64`, `windows/amd64`
+
+Operations:
+
+- `create` — Create an archive by streaming the given source paths into the destination file.
+  - Example args: `{
+            "paths": [
+              "/var/www/site"
+            ],
+            "destination": "/var/backups/site.tar.gz",
+            "format": "tar.gz"
+          }`
+  - Errors: `CAPABILITY_DENIED`, `INVALID_ARGUMENT`, `NOT_FOUND`, `UNSUPPORTED`, `REQUEST_TOO_LARGE`, `OS_OPERATION_FAILED`
+- `extract` — Extract an archive into a destination directory, rejecting traversal and symlink escapes.
+  - Example args: `{
+            "archive": "/var/backups/site.tar.gz",
+            "destination": "/var/www/site",
+            "format": "tar.gz"
+          }`
+  - Errors: `CAPABILITY_DENIED`, `INVALID_ARGUMENT`, `NOT_FOUND`, `UNSUPPORTED`, `REQUEST_TOO_LARGE`, `OS_OPERATION_FAILED`
+
+Example:
+
+```text
+panel.core.invoke("filesystem.archive", "create", {"paths": ["/var/www/site"], "destination": "/var/backups/site.tar.gz", "format": "tar.gz"})
+panel.core.invoke("filesystem.archive", "extract", {"archive": "/var/backups/site.tar.gz", "destination": "/var/www/site"})
+```
+
+### `filesystem.copy`
+
+Copy files and directories
+
+Copy a file or directory tree on the server, rejecting path traversal.
+
+- Risk: **high**
+- Requires confirmation: `true`
+- Platforms: `linux/amd64`, `linux/arm64`, `windows/amd64`
+
+Operations:
+
+- `copy` — Copy a file or directory tree on the server, rejecting path traversal.
+  - Example args: `{
+            "source": "/var/www/site",
+            "destination": "/var/www/site.bak",
+            "recursive": true,
+            "overwrite": false
+          }`
+  - Errors: `CAPABILITY_DENIED`, `INVALID_ARGUMENT`, `NOT_FOUND`, `UNSUPPORTED`, `REQUEST_TOO_LARGE`, `OS_OPERATION_FAILED`
+
+Example:
+
+```text
+panel.core.invoke("filesystem.copy", "copy", {"source": "/var/www/site", "destination": "/var/www/site.bak", "recursive": true, "overwrite": false})
+```
+
+### `filesystem.hash`
+
+Hash a file
+
+Compute a streaming cryptographic hash of a file (sha256 default or sha512).
+
+- Risk: **low**
+- Requires confirmation: `false`
+- Platforms: `linux/amd64`, `linux/arm64`, `windows/amd64`
+
+Operations:
+
+- `hash` — Compute a streaming cryptographic hash of a file (sha256 default or sha512).
+  - Example args: `{
+            "path": "/var/backups/site.tar.gz",
+            "algorithm": "sha256"
+          }`
+  - Errors: `CAPABILITY_DENIED`, `INVALID_ARGUMENT`, `NOT_FOUND`, `UNSUPPORTED`, `OS_OPERATION_FAILED`
+
+Example:
+
+```text
+panel.core.invoke("filesystem.hash", "hash", {"path": "/var/backups/site.tar.gz", "algorithm": "sha256"})
+```
+
+### `filesystem.transfer`
+
+Create transfer download and upload URLs
+
+Create short-lived HMAC-signed URLs for large downloads and one-time size-limited uploads served at /api/v1/transfers/{token}. Token URLs are bearer secrets and are redacted from access logs.
+
+- Risk: **high**
+- Requires confirmation: `true`
+- Platforms: `linux/amd64`, `linux/arm64`, `windows/amd64`
+
+Operations:
+
+- `create_download` — Create a short-lived HMAC-signed GET URL for downloading a file.
+  - Example args: `{
+            "path": "/var/backups/site.tar.gz",
+            "expires_in_seconds": 300
+          }`
+  - Errors: `CAPABILITY_DENIED`, `INVALID_ARGUMENT`, `NOT_FOUND`, `UNSUPPORTED`, `REQUEST_TOO_LARGE`, `OS_OPERATION_FAILED`
+- `create_upload` — Create a short-lived HMAC-signed one-time PUT URL for uploading a file with an optional max size.
+  - Example args: `{
+            "path": "/var/backups/upload.tar.gz",
+            "overwrite": false,
+            "mode": "0640",
+            "expires_in_seconds": 300,
+            "max_bytes": 104857600
+          }`
+  - Errors: `CAPABILITY_DENIED`, `INVALID_ARGUMENT`, `NOT_FOUND`, `UNSUPPORTED`, `REQUEST_TOO_LARGE`, `OS_OPERATION_FAILED`
+
+Example:
+
+```text
+panel.core.invoke("filesystem.transfer", "create_download", {"path": "/var/backups/site.tar.gz", "expires_in_seconds": 300})
+panel.core.invoke("filesystem.transfer", "create_upload", {"path": "/var/backups/upload.tar.gz", "overwrite": false, "expires_in_seconds": 300, "max_bytes": 104857600})
+```
+
+### `container.read`
+
+Provided by: plugin
+
+Read containers
+
+Plugin-provided service capability: read container runtime status, containers, logs, images, volumes and networks, backed by core container.runtime.
+
+- Risk: **low**
+- Requires confirmation: `false`
+- Platforms: `linux/amd64`, `linux/arm64`, `windows/amd64`
+
+Operations:
+
+- `status` — Return container runtime availability and backend status.
+  - Example args: `{}`
+  - Errors: `CAPABILITY_DENIED`, `UNSUPPORTED`
+- `list` — List containers with id, name, image, state, status and ports.
+  - Example args: `{
+            "all": true,
+            "limit": 50
+          }`
+  - Errors: `CAPABILITY_DENIED`, `INVALID_ARGUMENT`, `NOT_FOUND`, `UNSUPPORTED`
+- `inspect` — Inspect one container by id or name.
+  - Example args: `{
+            "id": "web"
+          }`
+  - Errors: `CAPABILITY_DENIED`, `INVALID_ARGUMENT`, `NOT_FOUND`, `UNSUPPORTED`
+- `logs` — Read bounded container logs by id or name, optionally bounded by tail lines and timestamps.
+  - Example args: `{
+            "id": "web",
+            "tail": 100,
+            "timestamps": false
+          }`
+  - Errors: `CAPABILITY_DENIED`, `INVALID_ARGUMENT`, `NOT_FOUND`, `UNSUPPORTED`
+- `images` — List local container images.
+  - Example args: `{}`
+  - Errors: `CAPABILITY_DENIED`, `UNSUPPORTED`
+- `volumes` — List container volumes.
+  - Example args: `{}`
+  - Errors: `CAPABILITY_DENIED`, `UNSUPPORTED`
+- `networks` — List container networks.
+  - Example args: `{}`
+  - Errors: `CAPABILITY_DENIED`, `UNSUPPORTED`
+
+Example:
+
+```text
+panel.core.invoke("container.read", "status", {})
+panel.core.invoke("container.read", "list", {"all": true, "limit": 50})
+```
+
+### `container.control`
+
+Provided by: plugin
+
+Control containers and runtime resources
+
+Plugin-provided service capability: start, stop, restart, kill or remove containers and manage images, volumes and networks, backed by core container.runtime.
+
+- Risk: **high**
+- Requires confirmation: `true`
+- Platforms: `linux/amd64`, `linux/arm64`, `windows/amd64`
+
+Operations:
+
+- `start` — Start a stopped container.
+  - Example args: `{
+            "id": "web"
+          }`
+  - Errors: `CAPABILITY_DENIED`, `INVALID_ARGUMENT`, `NOT_FOUND`, `UNSUPPORTED`, `OS_OPERATION_FAILED`
+- `stop` — Stop a running container.
+  - Example args: `{
+            "id": "web",
+            "timeout": 10
+          }`
+  - Errors: `CAPABILITY_DENIED`, `INVALID_ARGUMENT`, `NOT_FOUND`, `UNSUPPORTED`, `OS_OPERATION_FAILED`
+- `restart` — Restart a container.
+  - Example args: `{
+            "id": "web",
+            "timeout": 10
+          }`
+  - Errors: `CAPABILITY_DENIED`, `INVALID_ARGUMENT`, `NOT_FOUND`, `UNSUPPORTED`, `OS_OPERATION_FAILED`
+- `kill` — Kill a container immediately.
+  - Example args: `{
+            "id": "web",
+            "timeout": 5
+          }`
+  - Errors: `CAPABILITY_DENIED`, `INVALID_ARGUMENT`, `NOT_FOUND`, `UNSUPPORTED`, `OS_OPERATION_FAILED`
+- `remove` — Remove a container.
+  - Example args: `{
+            "id": "web",
+            "force": false,
+            "volumes": false
+          }`
+  - Errors: `CAPABILITY_DENIED`, `INVALID_ARGUMENT`, `NOT_FOUND`, `UNSUPPORTED`, `OS_OPERATION_FAILED`
+- `image_pull` — Pull a container image by name.
+  - Example args: `{
+            "name": "nginx:latest",
+            "force": false
+          }`
+  - Errors: `CAPABILITY_DENIED`, `INVALID_ARGUMENT`, `NOT_FOUND`, `UNSUPPORTED`, `OS_OPERATION_FAILED`
+- `image_remove` — Remove a local container image by name.
+  - Example args: `{
+            "name": "nginx:latest",
+            "force": false
+          }`
+  - Errors: `CAPABILITY_DENIED`, `INVALID_ARGUMENT`, `NOT_FOUND`, `UNSUPPORTED`, `OS_OPERATION_FAILED`
+- `volume_create` — Create a named container volume.
+  - Example args: `{
+            "name": "web-data"
+          }`
+  - Errors: `CAPABILITY_DENIED`, `INVALID_ARGUMENT`, `NOT_FOUND`, `UNSUPPORTED`, `OS_OPERATION_FAILED`
+- `volume_remove` — Remove a named container volume.
+  - Example args: `{
+            "name": "web-data"
+          }`
+  - Errors: `CAPABILITY_DENIED`, `INVALID_ARGUMENT`, `NOT_FOUND`, `UNSUPPORTED`, `OS_OPERATION_FAILED`
+- `network_create` — Create a named container network.
+  - Example args: `{
+            "name": "backend"
+          }`
+  - Errors: `CAPABILITY_DENIED`, `INVALID_ARGUMENT`, `NOT_FOUND`, `UNSUPPORTED`, `OS_OPERATION_FAILED`
+- `network_remove` — Remove a named container network.
+  - Example args: `{
+            "name": "backend"
+          }`
+  - Errors: `CAPABILITY_DENIED`, `INVALID_ARGUMENT`, `NOT_FOUND`, `UNSUPPORTED`, `OS_OPERATION_FAILED`
+
+Example:
+
+```text
+panel.core.invoke("container.control", "restart", {"id": "web", "timeout": 10})
+panel.core.invoke("container.control", "image_pull", {"name": "nginx:latest", "force": false})
+```
+
+### `container.create`
+
+Provided by: plugin
+
+Create or run containers
+
+Plugin-provided service capability: create or run containers with image, ports, volumes, environment and resource limits, backed by core container.runtime.
+
+- Risk: **high**
+- Requires confirmation: `true`
+- Platforms: `linux/amd64`, `linux/arm64`, `windows/amd64`
+
+Operations:
+
+- `create` — Create a container without starting it.
+  - Example args: `{
+            "image": "nginx:latest",
+            "name": "web",
+            "ports": [
+              {
+                "host": 8080,
+                "container": 80,
+                "protocol": "tcp"
+              }
+            ],
+            "volumes": [
+              {
+                "source": "web-data",
+                "target": "/usr/share/nginx/html",
+                "read_only": false
+              }
+            ],
+            "restart": "unless-stopped"
+          }`
+  - Errors: `CAPABILITY_DENIED`, `INVALID_ARGUMENT`, `NOT_FOUND`, `UNSUPPORTED`, `OS_OPERATION_FAILED`
+- `run` — Create and start a container.
+  - Example args: `{
+            "image": "nginx:latest",
+            "name": "web",
+            "ports": [
+              {
+                "host": 8080,
+                "container": 80,
+                "protocol": "tcp"
+              }
+            ],
+            "volumes": [
+              {
+                "source": "web-data",
+                "target": "/usr/share/nginx/html",
+                "read_only": false
+              }
+            ],
+            "restart": "unless-stopped"
+          }`
+  - Errors: `CAPABILITY_DENIED`, `INVALID_ARGUMENT`, `NOT_FOUND`, `UNSUPPORTED`, `OS_OPERATION_FAILED`
+
+Example:
+
+```text
+panel.core.invoke("container.create", "run", {"image": "nginx:latest", "name": "web", "ports": [{"host": 8080, "container": 80, "protocol": "tcp"}]})
+```
+
+### `database.read`
+
+Provided by: plugin
+
+Read database metadata
+
+Plugin-provided service capability: list engines, databases, tables and users through core database.client.
+
+- Risk: **low**
+- Requires confirmation: `false`
+- Platforms: `linux/amd64`, `linux/arm64`, `windows/amd64`
+
+Operations:
+
+- `engines` — Detect locally available database client engines (mysql/mariadb, postgres).
+  - Example args: `{}`
+  - Errors: `CAPABILITY_DENIED`, `UNSUPPORTED`
+- `databases` — List databases available through a connection.
+  - Example args: `{
+            "connection": {
+              "engine": "mysql",
+              "host": "127.0.0.1",
+              "port": 3306,
+              "user": "root",
+              "password": "<redacted>"
+            }
+          }`
+  - Errors: `CAPABILITY_DENIED`, `INVALID_ARGUMENT`, `NOT_FOUND`, `UNSUPPORTED`
+- `tables` — List tables in a database through a connection.
+  - Example args: `{
+            "connection": {
+              "engine": "mysql",
+              "host": "127.0.0.1",
+              "port": 3306,
+              "user": "root",
+              "password": "<redacted>",
+              "database": "app"
+            },
+            "database": "app"
+          }`
+  - Errors: `CAPABILITY_DENIED`, `INVALID_ARGUMENT`, `NOT_FOUND`, `UNSUPPORTED`
+- `users` — List database account names through a connection.
+  - Example args: `{
+            "connection": {
+              "engine": "mysql",
+              "host": "127.0.0.1",
+              "port": 3306,
+              "user": "root",
+              "password": "<redacted>"
+            }
+          }`
+  - Errors: `CAPABILITY_DENIED`, `INVALID_ARGUMENT`, `NOT_FOUND`, `UNSUPPORTED`
+
+Example:
+
+```text
+panel.core.invoke("database.read", "engines", {})
+panel.core.invoke("database.read", "databases", {"connection": {"engine": "mysql", "host": "127.0.0.1", "port": 3306, "user": "root", "password": "<redacted>"}})
+```
+
+### `database.manage`
+
+Provided by: plugin
+
+Execute database statements
+
+Plugin-provided service capability: execute bounded SQL statements through core database.client.
+
+- Risk: **high**
+- Requires confirmation: `true`
+- Platforms: `linux/amd64`, `linux/arm64`, `windows/amd64`
+
+Operations:
+
+- `execute` — Execute one bounded SQL statement through a connection; results are bounded and never include credentials.
+  - Example args: `{
+            "connection": {
+              "engine": "mysql",
+              "host": "127.0.0.1",
+              "port": 3306,
+              "user": "root",
+              "password": "<redacted>",
+              "database": "app"
+            },
+            "sql": "SELECT id, name FROM users LIMIT 10"
+          }`
+  - Errors: `CAPABILITY_DENIED`, `INVALID_ARGUMENT`, `NOT_FOUND`, `UNSUPPORTED`, `OS_OPERATION_FAILED`
+
+Example:
+
+```text
+panel.core.invoke("database.manage", "execute", {"connection": {"engine": "mysql", "host": "127.0.0.1", "port": 3306, "user": "root", "password": "<redacted>", "database": "app"}, "sql": "SELECT 1"})
+```
+
+### `system.user.read`
+
+Provided by: plugin
+
+List OS users
+
+Plugin-provided service capability: list local OS users through core system.account.read.
+
+- Risk: **low**
+- Requires confirmation: `false`
+- Platforms: `linux/amd64`, `linux/arm64`, `windows/amd64`
+
+Operations:
+
+- `list` — List local OS users with uid, gid, home, shell and group membership.
+  - Example args: `{}`
+  - Errors: `CAPABILITY_DENIED`, `UNSUPPORTED`
+
+Example:
+
+```text
+panel.core.invoke("system.user.read", "list", {})
+```
+
+### `system.user.write`
+
+Provided by: plugin
+
+Apply OS user changes
+
+Plugin-provided service capability: apply a structured local user change through core system.account.write.
+
+- Risk: **high**
+- Requires confirmation: `true`
+- Platforms: `linux/amd64`, `linux/arm64`, `windows/amd64`
+
+Operations:
+
+- `apply` — Apply a structured user change (create, update, delete, set_password, add_group, remove_group, lock or unlock).
+  - Example args: `{
+            "change": {
+              "action": "create",
+              "username": "deploy",
+              "home": "/home/deploy",
+              "shell": "/bin/bash",
+              "password": "<redacted>"
+            }
+          }`
+  - Errors: `CAPABILITY_DENIED`, `INVALID_ARGUMENT`, `NOT_FOUND`, `UNSUPPORTED`, `CONFLICT`, `OS_OPERATION_FAILED`
+
+Example:
+
+```text
+panel.core.invoke("system.user.write", "apply", {"change": {"action": "create", "username": "deploy"}})
+```
+
+### `system.group.read`
+
+Provided by: plugin
+
+List OS groups
+
+Plugin-provided service capability: list local OS groups through core system.account.read.
+
+- Risk: **low**
+- Requires confirmation: `false`
+- Platforms: `linux/amd64`, `linux/arm64`, `windows/amd64`
+
+Operations:
+
+- `list` — List local OS groups with gid and member names.
+  - Example args: `{}`
+  - Errors: `CAPABILITY_DENIED`, `UNSUPPORTED`
+
+Example:
+
+```text
+panel.core.invoke("system.group.read", "list", {})
+```
+
+### `system.group.write`
+
+Provided by: plugin
+
+Apply OS group changes
+
+Plugin-provided service capability: apply a structured local group change through core system.account.write.
+
+- Risk: **high**
+- Requires confirmation: `true`
+- Platforms: `linux/amd64`, `linux/arm64`, `windows/amd64`
+
+Operations:
+
+- `apply` — Apply a structured group change (create, delete, add_member or remove_member).
+  - Example args: `{
+            "change": {
+              "action": "create",
+              "name": "deployers"
+            }
+          }`
+  - Errors: `CAPABILITY_DENIED`, `INVALID_ARGUMENT`, `NOT_FOUND`, `UNSUPPORTED`, `CONFLICT`, `OS_OPERATION_FAILED`
+
+Example:
+
+```text
+panel.core.invoke("system.group.write", "apply", {"change": {"action": "create", "name": "deployers"}})
+```
+
+### `backup.stream`
+
+Provided by: plugin
+
+Stream backup files
+
+Plugin-provided service capability: open, read, write and close chunked backup streams through core filesystem.stream.
+
+- Risk: **high**
+- Requires confirmation: `true`
+- Platforms: `linux/amd64`, `linux/arm64`, `windows/amd64`
+
+Operations:
+
+- `open_read` — Open a bounded read handle for a file and return its stream_id.
+  - Example args: `{
+            "path": "/var/backups/site.tar.gz"
+          }`
+  - Errors: `CAPABILITY_DENIED`, `INVALID_ARGUMENT`, `NOT_FOUND`, `UNSUPPORTED`, `REQUEST_TOO_LARGE`, `OS_OPERATION_FAILED`
+- `read` — Read the next bounded base64 chunk from an open stream; returns data and eof.
+  - Example args: `{
+            "stream_id": "stream-1",
+            "max_bytes": 65536
+          }`
+  - Errors: `CAPABILITY_DENIED`, `INVALID_ARGUMENT`, `NOT_FOUND`, `UNSUPPORTED`, `REQUEST_TOO_LARGE`, `OS_OPERATION_FAILED`
+- `close` — Close an open stream handle and release its owner binding.
+  - Example args: `{
+            "stream_id": "stream-1"
+          }`
+  - Errors: `CAPABILITY_DENIED`, `INVALID_ARGUMENT`, `NOT_FOUND`, `UNSUPPORTED`
+- `open_write` — Open an owner-bound write handle for a file and return its stream_id.
+  - Example args: `{
+            "path": "/var/backups/site.tar.gz",
+            "mode": "0640"
+          }`
+  - Errors: `CAPABILITY_DENIED`, `INVALID_ARGUMENT`, `NOT_FOUND`, `UNSUPPORTED`, `REQUEST_TOO_LARGE`, `OS_OPERATION_FAILED`
+- `write` — Write one bounded base64 chunk to an open stream.
+  - Example args: `{
+            "stream_id": "stream-1",
+            "data_base64": "aGVsbG8="
+          }`
+  - Errors: `CAPABILITY_DENIED`, `INVALID_ARGUMENT`, `NOT_FOUND`, `UNSUPPORTED`, `REQUEST_TOO_LARGE`, `OS_OPERATION_FAILED`
+
+Example:
+
+```text
+panel.core.invoke("backup.stream", "open_read", {"path": "/var/backups/site.tar.gz"})
+panel.core.invoke("backup.stream", "read", {"stream_id": "stream-1", "max_bytes": 65536})
+```
+
+### `backup.archive`
+
+Provided by: plugin
+
+Create and extract backup archives
+
+Plugin-provided service capability: create and extract backup archives through core filesystem.archive.
+
+- Risk: **high**
+- Requires confirmation: `true`
+- Platforms: `linux/amd64`, `linux/arm64`, `windows/amd64`
+
+Operations:
+
+- `create` — Create an archive by streaming the given source paths into the destination file.
+  - Example args: `{
+            "paths": [
+              "/var/www/site"
+            ],
+            "destination": "/var/backups/site.tar.gz",
+            "format": "tar.gz"
+          }`
+  - Errors: `CAPABILITY_DENIED`, `INVALID_ARGUMENT`, `NOT_FOUND`, `UNSUPPORTED`, `REQUEST_TOO_LARGE`, `OS_OPERATION_FAILED`
+- `extract` — Extract an archive into a destination directory, rejecting traversal and symlink escapes.
+  - Example args: `{
+            "archive": "/var/backups/site.tar.gz",
+            "destination": "/var/www/site",
+            "format": "tar.gz"
+          }`
+  - Errors: `CAPABILITY_DENIED`, `INVALID_ARGUMENT`, `NOT_FOUND`, `UNSUPPORTED`, `REQUEST_TOO_LARGE`, `OS_OPERATION_FAILED`
+
+Example:
+
+```text
+panel.core.invoke("backup.archive", "create", {"paths": ["/var/www/site"], "destination": "/var/backups/site.tar.gz", "format": "tar.gz"})
+```
+
+### `backup.transfer`
+
+Provided by: plugin
+
+Create backup transfer URLs
+
+Plugin-provided service capability: create signed backup download and one-time upload URLs through core filesystem.transfer.
+
+- Risk: **high**
+- Requires confirmation: `true`
+- Platforms: `linux/amd64`, `linux/arm64`, `windows/amd64`
+
+Operations:
+
+- `create_download` — Create a short-lived HMAC-signed GET URL for downloading a file.
+  - Example args: `{
+            "path": "/var/backups/site.tar.gz",
+            "expires_in_seconds": 300
+          }`
+  - Errors: `CAPABILITY_DENIED`, `INVALID_ARGUMENT`, `NOT_FOUND`, `UNSUPPORTED`, `REQUEST_TOO_LARGE`, `OS_OPERATION_FAILED`
+- `create_upload` — Create a short-lived HMAC-signed one-time PUT URL for uploading a file with an optional max size.
+  - Example args: `{
+            "path": "/var/backups/upload.tar.gz",
+            "overwrite": false,
+            "mode": "0640",
+            "expires_in_seconds": 300,
+            "max_bytes": 104857600
+          }`
+  - Errors: `CAPABILITY_DENIED`, `INVALID_ARGUMENT`, `NOT_FOUND`, `UNSUPPORTED`, `REQUEST_TOO_LARGE`, `OS_OPERATION_FAILED`
+
+Example:
+
+```text
+panel.core.invoke("backup.transfer", "create_download", {"path": "/var/backups/site.tar.gz", "expires_in_seconds": 300})
+```
+
+### `backup.copy`
+
+Provided by: plugin
+
+Copy backup files
+
+Plugin-provided service capability: copy backup files or trees through core filesystem.copy.
+
+- Risk: **high**
+- Requires confirmation: `true`
+- Platforms: `linux/amd64`, `linux/arm64`, `windows/amd64`
+
+Operations:
+
+- `copy` — Copy a file or directory tree on the server, rejecting path traversal.
+  - Example args: `{
+            "source": "/var/www/site",
+            "destination": "/var/www/site.bak",
+            "recursive": true,
+            "overwrite": false
+          }`
+  - Errors: `CAPABILITY_DENIED`, `INVALID_ARGUMENT`, `NOT_FOUND`, `UNSUPPORTED`, `REQUEST_TOO_LARGE`, `OS_OPERATION_FAILED`
+
+Example:
+
+```text
+panel.core.invoke("backup.copy", "copy", {"source": "/var/backups/site.tar.gz", "destination": "/var/backups/site.copy.tar.gz", "recursive": false, "overwrite": false})
+```
+
+### `backup.hash`
+
+Provided by: plugin
+
+Hash backup files
+
+Plugin-provided service capability: hash backup files through core filesystem.hash.
+
+- Risk: **low**
+- Requires confirmation: `false`
+- Platforms: `linux/amd64`, `linux/arm64`, `windows/amd64`
+
+Operations:
+
+- `hash` — Compute a streaming cryptographic hash of a file (sha256 default or sha512).
+  - Example args: `{
+            "path": "/var/backups/site.tar.gz",
+            "algorithm": "sha256"
+          }`
+  - Errors: `CAPABILITY_DENIED`, `INVALID_ARGUMENT`, `NOT_FOUND`, `UNSUPPORTED`, `OS_OPERATION_FAILED`
+
+Example:
+
+```text
+panel.core.invoke("backup.hash", "hash", {"path": "/var/backups/site.tar.gz", "algorithm": "sha256"})
 ```
 

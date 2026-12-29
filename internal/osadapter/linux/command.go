@@ -3,6 +3,7 @@
 package linux
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"os"
@@ -70,6 +71,13 @@ func (b *boundedBuffer) Write(p []byte) (int, error) {
 // returned error carries the native exit code but never the raw command
 // output, which must be parsed by the caller into structured data.
 func (a *Adapter) runCommand(ctx context.Context, capability, tool string, args []string, timeout time.Duration) (commandResult, *errs.Error) {
+	return a.runCommandWithStdin(ctx, capability, tool, args, nil, timeout)
+}
+
+// runCommandWithStdin is runCommand with an optional bounded stdin payload.
+// It is used for chpasswd so passwords never appear in argv. The payload is
+// not included in errors or logs by this package.
+func (a *Adapter) runCommandWithStdin(ctx context.Context, capability, tool string, args []string, stdin []byte, timeout time.Duration) (commandResult, *errs.Error) {
 	path, ok := a.lookTool(tool)
 	if !ok {
 		return commandResult{}, contract.Unsupported(platformName, capability, tool+" binary not found")
@@ -87,6 +95,9 @@ func (a *Adapter) runCommand(ctx context.Context, capability, tool string, args 
 	stderr := &boundedBuffer{limit: maxCommandOutput}
 	cmd.Stdout = stdout
 	cmd.Stderr = stderr
+	if stdin != nil {
+		cmd.Stdin = bytes.NewReader(stdin)
+	}
 
 	err := cmd.Run()
 	res := commandResult{Stdout: stdout.buf, Stderr: stderr.buf}

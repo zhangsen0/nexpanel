@@ -56,6 +56,11 @@ const (
 	CapPackageApk      = "package.apk"
 	CapPackagePacman   = "package.pacman"
 	CapPackageWinget   = "package.winget"
+
+	CapUserList   = "user.list"
+	CapUserApply  = "user.apply"
+	CapGroupList  = "group.list"
+	CapGroupApply = "group.apply"
 )
 
 // AllCapabilityKeys returns every canonical capability key in stable order.
@@ -78,5 +83,6 @@ func AllCapabilityKeys() []string {
 		CapPackageManagers, CapPackageQuery, CapPackageInstall, CapPackageApt,
 		CapPackageDnf, CapPackageYum, CapPackageApk, CapPackagePacman,
 		CapPackageWinget,
+		CapUserList, CapUserApply, CapGroupList, CapGroupApply,
 	}
 }

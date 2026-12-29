@@ -278,3 +278,149 @@ func TestMarketSourceAliasAndDelete(t *testing.T) {
 		t.Fatalf("delete source: %d %+v", code, envl.Error)
 	}
 }
+
+func TestTransferTokenRoutes(t *testing.T) {
+	env := newEnv(t)
+	ctx := context.Background()
+
+	created, e := env.app.FileStream.Invoke(ctx, "filesystem.transfer", "create_download",
+		map[string]any{"path": "/hello.txt"}, "core.file-manager", "admin")
+	if e != nil {
+		t.Fatalf("create_download: %v", e)
+	}
+	m, ok := created.(map[string]any)
+	if !ok {
+		t.Fatalf("create_download result = %#v", created)
+	}
+	token, _ := m["token"].(string)
+	url, _ := m["url"].(string)
+	if token == "" || url != "/api/v1/transfers/"+token {
+		t.Fatalf("token/url = %q / %q", token, url)
+	}
+
+	// A client with no session cookie and no CSRF token may fetch the signed
+	// URL; the token itself is the bearer credential.
+	client := &http.Client{}
+	resp, err := client.Get(env.server.URL + url)
+	if err != nil {
+		t.Fatalf("GET transfer: %v", err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("GET transfer status = %d body=%s", resp.StatusCode, body)
+	}
+	if string(body) != "hello world" {
+		t.Fatalf("GET transfer body = %q, want hello world", body)
+	}
+	if ct := resp.Header.Get("Content-Type"); ct != "application/octet-stream" {
+		t.Fatalf("Content-Type = %q", ct)
+	}
+	if got := resp.Header.Get("Access-Control-Allow-Origin"); got != "*" {
+		t.Fatalf("Access-Control-Allow-Origin = %q, want *", got)
+	}
+
+	// The transfer token must never be written to the access log.
+	logData, err := os.ReadFile(env.app.Log.Path())
+	if err != nil {
+		t.Fatalf("read log: %v", err)
+	}
+	logText := string(logData)
+	if strings.Contains(logText, token) {
+		t.Fatalf("transfer token leaked into log: %s", logText)
+	}
+	if strings.Contains(logText, "/api/v1/transfers/"+token) {
+		t.Fatalf("unredacted transfer path in log: %s", logText)
+	}
+	if !strings.Contains(logText, "/api/v1/transfers/[redacted]") {
+		t.Fatalf("expected redacted transfer path in log: %s", logText)
+	}
+
+	// CORS preflight for the transfer URL is answered by the stream service.
+	preflight, err := http.NewRequest(http.MethodOptions, env.server.URL+url, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	preflight.Header.Set("Origin", "https://plugin.example")
+	preflight.Header.Set("Access-Control-Request-Method", "GET")
+	resp, err = client.Do(preflight)
+	if err != nil {
+		t.Fatalf("OPTIONS transfer: %v", err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusNoContent {
+		t.Fatalf("OPTIONS transfer status = %d, want 204", resp.StatusCode)
+	}
+	if got := resp.Header.Get("Access-Control-Allow-Origin"); got != "*" {
+		t.Fatalf("preflight Access-Control-Allow-Origin = %q, want *", got)
+	}
+	methods := resp.Header.Get("Access-Control-Allow-Methods")
+	for _, method := range []string{"GET", "PUT", "OPTIONS"} {
+		if !strings.Contains(methods, method) {
+			t.Fatalf("preflight methods %q missing %s", methods, method)
+		}
+	}
+	if headers := resp.Header.Get("Access-Control-Allow-Headers"); !strings.Contains(headers, "Authorization") {
+		t.Fatalf("preflight headers %q missing Authorization", headers)
+	}
+	if resp.Header.Get("Access-Control-Allow-Credentials") != "" {
+		t.Fatal("transfer CORS must not allow credentials")
+	}
+
+	// Upload accepts a raw body at the signed PUT URL without JSON parsing,
+	// session or CSRF.
+	created, e = env.app.FileStream.Invoke(ctx, "filesystem.transfer", "create_upload",
+		map[string]any{"path": "/uploaded.txt"}, "core.file-manager", "admin")
+	if e != nil {
+		t.Fatalf("create_upload: %v", e)
+	}
+	um, ok := created.(map[string]any)
+	if !ok {
+		t.Fatalf("create_upload result = %#v", created)
+	}
+	uploadURL, _ := um["url"].(string)
+	uploadReq, err := http.NewRequest(http.MethodPut, env.server.URL+uploadURL, strings.NewReader("payload-bytes"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	uploadReq.Header.Set("Content-Type", "application/octet-stream")
+	resp, err = client.Do(uploadReq)
+	if err != nil {
+		t.Fatalf("PUT transfer: %v", err)
+	}
+	uploadBody, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("PUT transfer status = %d body=%s", resp.StatusCode, uploadBody)
+	}
+	rc, e := env.app.OS.FilesystemRead(ctx, "/uploaded.txt", 0, 1024)
+	if e != nil {
+		t.Fatalf("read uploaded file: %v", e)
+	}
+	stored, _ := io.ReadAll(rc)
+	_ = rc.Close()
+	if string(stored) != "payload-bytes" {
+		t.Fatalf("uploaded content = %q, want payload-bytes", stored)
+	}
+}
+
+func TestTransferRouteWithoutFileStream(t *testing.T) {
+	srv := httptest.NewServer(httpserver.New(&core.App{}, nil, "test").Handler())
+	defer srv.Close()
+
+	resp, err := http.Get(srv.URL + "/api/v1/transfers/abc")
+	if err != nil {
+		t.Fatalf("GET transfer without service: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("status = %d, want 404", resp.StatusCode)
+	}
+	var envl envelope
+	if err := json.NewDecoder(resp.Body).Decode(&envl); err != nil {
+		t.Fatalf("decode error envelope: %v", err)
+	}
+	if envl.OK || envl.Error == nil || envl.Error.Code != "UNSUPPORTED" {
+		t.Fatalf("error envelope = %+v, want UNSUPPORTED", envl)
+	}
+}

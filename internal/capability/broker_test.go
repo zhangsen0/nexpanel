@@ -2,6 +2,7 @@ package capability
 
 import (
 	"context"
+	"net/http"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -619,5 +620,391 @@ func TestRBACNewCapabilities(t *testing.T) {
 		if !has(capability, owner) {
 			t.Errorf("owner role missing %s", capability)
 		}
+	}
+}
+
+type providerCall struct {
+	capability, operation   string
+	args                    map[string]any
+	callerPluginID          string
+	fileRootsPluginID       string
+	userID, role, requestID string
+	stack                   []string
+}
+
+type fakeProviderRouter struct {
+	calls  []providerCall
+	result any
+	err    *errs.Error
+	fn     func(ctx context.Context, capability, operation string, args map[string]any, callerPluginID, fileRootsPluginID, userID, role, requestID string) (any, *errs.Error)
+}
+
+func (f *fakeProviderRouter) InvokeProvider(ctx context.Context, capability, operation string, args map[string]any, callerPluginID, fileRootsPluginID, userID, role, requestID string) (any, *errs.Error) {
+	stack, _ := ctx.Value(providerStackKey{}).([]string)
+	f.calls = append(f.calls, providerCall{
+		capability: capability, operation: operation, args: args,
+		callerPluginID: callerPluginID, fileRootsPluginID: fileRootsPluginID,
+		userID: userID, role: role, requestID: requestID,
+		stack: append([]string(nil), stack...),
+	})
+	if f.fn != nil {
+		return f.fn(ctx, capability, operation, args, callerPluginID, fileRootsPluginID, userID, role, requestID)
+	}
+	if f.err != nil {
+		return nil, f.err
+	}
+	return f.result, nil
+}
+
+func TestBrokerProviderRouting(t *testing.T) {
+	ctx := context.Background()
+	fake := &fakeProviderRouter{result: map[string]any{"ok": true}}
+	b := &Broker{Providers: fake} // Provider capabilities must not need an adapter.
+	sc := authorized("container.read")
+	sc.PluginID = "consumer.plugin"
+	sc.FileRootsPluginID = "roots.plugin"
+	args := map[string]any{"id": "abc"}
+
+	out, e := b.Invoke(ctx, sc, "container.read", "inspect", args)
+	if e != nil {
+		t.Fatalf("provider invoke: %v", e)
+	}
+	if result, ok := out.(map[string]any); !ok || result["ok"] != true {
+		t.Fatalf("provider result = %#v", out)
+	}
+	if len(fake.calls) != 1 {
+		t.Fatalf("provider calls = %d, want 1", len(fake.calls))
+	}
+	c := fake.calls[0]
+	if c.capability != "container.read" || c.operation != "inspect" {
+		t.Fatalf("provider call capability/operation = %q/%q", c.capability, c.operation)
+	}
+	if !reflect.DeepEqual(c.args, args) {
+		t.Fatalf("provider call args = %#v, want %#v", c.args, args)
+	}
+	if c.callerPluginID != "consumer.plugin" || c.fileRootsPluginID != "roots.plugin" {
+		t.Fatalf("provider call plugin scope = %q/%q", c.callerPluginID, c.fileRootsPluginID)
+	}
+	if c.userID != "user-1" || c.role != string(rbac.RoleOwner) || c.requestID != "req-1" {
+		t.Fatalf("provider call identity = %q/%q/%q", c.userID, c.role, c.requestID)
+	}
+	if !reflect.DeepEqual(c.stack, []string{"container.read"}) {
+		t.Fatalf("provider stack = %#v, want [container.read]", c.stack)
+	}
+
+	// Without an explicit override the caller plugin's roots apply.
+	sc2 := authorized("container.read")
+	_, e = b.Invoke(ctx, sc2, "container.read", "status", nil)
+	if e != nil {
+		t.Fatalf("provider invoke default roots: %v", e)
+	}
+	if got := fake.calls[len(fake.calls)-1].fileRootsPluginID; got != sc2.PluginID {
+		t.Fatalf("default fileRootsPluginID = %q, want %q", got, sc2.PluginID)
+	}
+
+	// Provider errors are returned unchanged.
+	fake.err = errs.New(errs.Unsupported, "provider error")
+	if _, e := b.Invoke(ctx, authorized("container.read"), "container.read", "status", nil); e == nil || e.Code != errs.Unsupported {
+		t.Fatalf("provider error = %v, want UNSUPPORTED", e)
+	}
+}
+
+func TestBrokerProviderRecursionAndDepth(t *testing.T) {
+	ctx := context.Background()
+
+	// A provider that turns around and invokes the same capability is a cycle.
+	fake := &fakeProviderRouter{}
+	b := &Broker{Providers: fake}
+	fake.fn = func(callCtx context.Context, capability, operation string, args map[string]any, callerPluginID, fileRootsPluginID, userID, role, requestID string) (any, *errs.Error) {
+		return b.Invoke(callCtx, authorized(capability), capability, operation, args)
+	}
+	if _, e := b.Invoke(ctx, authorized("container.read"), "container.read", "status", nil); e == nil || e.Code != errs.CapabilityDenied {
+		t.Fatalf("provider cycle = %v, want CAPABILITY_DENIED", e)
+	}
+	if len(fake.calls) != 1 {
+		t.Fatalf("cycle provider calls = %d, want 1", len(fake.calls))
+	}
+
+	// A chain of distinct provider capabilities is bounded to maxProviderDepth.
+	caps := rbac.ProviderCapabilities
+	if len(caps) <= maxProviderDepth {
+		t.Fatalf("provider capability list too short: %d", len(caps))
+	}
+	chain := &fakeProviderRouter{}
+	var chainBroker *Broker
+	chain.fn = func(callCtx context.Context, capability, operation string, args map[string]any, callerPluginID, fileRootsPluginID, userID, role, requestID string) (any, *errs.Error) {
+		for i, c := range caps {
+			if c == capability {
+				next := caps[i+1]
+				return chainBroker.Invoke(callCtx, authorized(next), next, "op", map[string]any{})
+			}
+		}
+		return nil, errs.New(errs.Internal, "unexpected provider capability")
+	}
+	chainBroker = &Broker{Providers: chain}
+	_, e := chainBroker.Invoke(ctx, authorized(caps[0]), caps[0], "op", nil)
+	if e == nil || e.Code != errs.CapabilityDenied {
+		t.Fatalf("provider depth chain = %v, want CAPABILITY_DENIED", e)
+	}
+	if len(chain.calls) != maxProviderDepth {
+		t.Fatalf("depth provider calls = %d, want %d", len(chain.calls), maxProviderDepth)
+	}
+	for i, c := range chain.calls {
+		if len(c.stack) != i+1 {
+			t.Fatalf("provider call %d stack = %#v, want depth %d", i, c.stack, i+1)
+		}
+	}
+}
+
+func TestBrokerProviderMissingAndAuthorization(t *testing.T) {
+	ctx := context.Background()
+	// Provider capabilities without a router are UNSUPPORTED (not an adapter
+	// failure).
+	if _, e := (&Broker{}).Invoke(ctx, authorized("container.read"), "container.read", "status", nil); e == nil || e.Code != errs.Unsupported {
+		t.Fatalf("missing provider router = %v, want UNSUPPORTED", e)
+	}
+	// Existing approval and user capability checks still apply first.
+	sc := authorized("container.read")
+	sc.ApprovedCaps = map[string]bool{}
+	if _, e := (&Broker{Providers: &fakeProviderRouter{}}).Invoke(ctx, sc, "container.read", "status", nil); e == nil || e.Code != errs.CapabilityDenied {
+		t.Fatalf("provider without plugin approval = %v, want CAPABILITY_DENIED", e)
+	}
+	sc = authorized("container.read")
+	sc.Capabilities = map[string]bool{}
+	if _, e := (&Broker{Providers: &fakeProviderRouter{}}).Invoke(ctx, sc, "container.read", "status", nil); e == nil || e.Code != errs.PermissionDenied {
+		t.Fatalf("provider without user capability = %v, want PERMISSION_DENIED", e)
+	}
+}
+
+type fakeServiceInvoker struct {
+	calls     int
+	operation string
+	args      map[string]any
+	result    any
+	err       *errs.Error
+}
+
+func (f *fakeServiceInvoker) Invoke(ctx context.Context, operation string, args map[string]any) (any, *errs.Error) {
+	f.calls++
+	f.operation = operation
+	f.args = args
+	return f.result, f.err
+}
+
+type fakeFileStreamService struct {
+	calls                  int
+	capability, operation  string
+	args                   map[string]any
+	ownerPlugin, ownerUser string
+	result                 any
+	err                    *errs.Error
+}
+
+func (f *fakeFileStreamService) Invoke(ctx context.Context, capability, operation string, args map[string]any, ownerPlugin, ownerUser string) (any, *errs.Error) {
+	f.calls++
+	f.capability, f.operation = capability, operation
+	f.args = args
+	f.ownerPlugin, f.ownerUser = ownerPlugin, ownerUser
+	return f.result, f.err
+}
+
+func (f *fakeFileStreamService) ServeHTTP(w http.ResponseWriter, r *http.Request) {}
+
+func TestBrokerServicePrimitiveRouting(t *testing.T) {
+	ctx := context.Background()
+
+	// container.runtime dispatches to the container service without an adapter.
+	containersFake := &fakeServiceInvoker{result: map[string]any{"containers": []any{}}}
+	b := &Broker{Containers: containersFake}
+	args := map[string]any{"all": true}
+	out, e := b.Invoke(ctx, authorized("container.runtime"), "container.runtime", "list", args)
+	if e != nil {
+		t.Fatalf("container.runtime invoke: %v", e)
+	}
+	if containersFake.calls != 1 || containersFake.operation != "list" || !reflect.DeepEqual(containersFake.args, args) {
+		t.Fatalf("container dispatch = calls:%d op:%q args:%#v", containersFake.calls, containersFake.operation, containersFake.args)
+	}
+	if out == nil {
+		t.Fatal("container.runtime result is nil")
+	}
+	if _, e := (&Broker{}).Invoke(ctx, authorized("container.runtime"), "container.runtime", "list", nil); e == nil || e.Code != errs.Unsupported {
+		t.Fatalf("missing container service = %v, want UNSUPPORTED", e)
+	}
+
+	// database.client dispatches to the database service without an adapter.
+	dbFake := &fakeServiceInvoker{result: map[string]any{"engines": []any{"mysql"}}}
+	b = &Broker{Databases: dbFake}
+	args = map[string]any{"connection": map[string]any{"engine": "mysql"}}
+	if _, e := b.Invoke(ctx, authorized("database.client"), "database.client", "execute", args); e != nil {
+		t.Fatalf("database.client invoke: %v", e)
+	}
+	if dbFake.calls != 1 || dbFake.operation != "execute" || !reflect.DeepEqual(dbFake.args, args) {
+		t.Fatalf("database dispatch = calls:%d op:%q args:%#v", dbFake.calls, dbFake.operation, dbFake.args)
+	}
+	if _, e := (&Broker{}).Invoke(ctx, authorized("database.client"), "database.client", "engines", nil); e == nil || e.Code != errs.Unsupported {
+		t.Fatalf("missing database service = %v, want UNSUPPORTED", e)
+	}
+
+	// Filesystem streaming primitives dispatch to the file stream service with
+	// the calling plugin and user as the handle owner.
+	for _, capability := range []string{
+		"filesystem.stream", "filesystem.archive", "filesystem.copy",
+		"filesystem.hash", "filesystem.transfer",
+	} {
+		streamFake := &fakeFileStreamService{result: map[string]any{"ok": true}}
+		b := &Broker{FileStream: streamFake}
+		sc := authorized(capability)
+		streamArgs := map[string]any{"path": "/x"}
+		if _, e := b.Invoke(ctx, sc, capability, "op", streamArgs); e != nil {
+			t.Fatalf("%s invoke: %v", capability, e)
+		}
+		if streamFake.calls != 1 || streamFake.capability != capability || streamFake.operation != "op" {
+			t.Fatalf("%s dispatch = calls:%d cap:%q op:%q", capability, streamFake.calls, streamFake.capability, streamFake.operation)
+		}
+		if !reflect.DeepEqual(streamFake.args, streamArgs) {
+			t.Fatalf("%s args = %#v", capability, streamFake.args)
+		}
+		if streamFake.ownerPlugin != sc.PluginID || streamFake.ownerUser != sc.UserID {
+			t.Fatalf("%s owner = %q/%q", capability, streamFake.ownerPlugin, streamFake.ownerUser)
+		}
+		if _, e := (&Broker{}).Invoke(ctx, authorized(capability), capability, "op", nil); e == nil || e.Code != errs.Unsupported {
+			t.Fatalf("%s without service = %v, want UNSUPPORTED", capability, e)
+		}
+	}
+}
+
+// accountTestAdapter embeds the mock adapter and overrides only the account
+// operations so the broker dispatch can be asserted without touching the host.
+type accountTestAdapter struct {
+	*mock.Adapter
+	users        []osadapter.UserInfo
+	groups       []osadapter.GroupInfo
+	userChanges  []osadapter.UserChange
+	groupChanges []osadapter.GroupChange
+}
+
+func (a *accountTestAdapter) Users(ctx context.Context) ([]osadapter.UserInfo, *errs.Error) {
+	return a.users, nil
+}
+
+func (a *accountTestAdapter) Groups(ctx context.Context) ([]osadapter.GroupInfo, *errs.Error) {
+	return a.groups, nil
+}
+
+func (a *accountTestAdapter) UserApply(ctx context.Context, change osadapter.UserChange) *errs.Error {
+	a.userChanges = append(a.userChanges, change)
+	return nil
+}
+
+func (a *accountTestAdapter) GroupApply(ctx context.Context, change osadapter.GroupChange) *errs.Error {
+	a.groupChanges = append(a.groupChanges, change)
+	return nil
+}
+
+func TestBrokerAccountPrimitives(t *testing.T) {
+	ctx := context.Background()
+	base := mock.New(mock.Options{Profile: "linux-debian"})
+	t.Cleanup(func() { _ = base.Close() })
+	a := &accountTestAdapter{
+		Adapter: base,
+		users:   []osadapter.UserInfo{{Username: "alice"}},
+		groups:  []osadapter.GroupInfo{{Name: "staff"}},
+	}
+	b := &Broker{Adapter: a}
+
+	out, e := b.Invoke(ctx, authorized("system.account.read"), "system.account.read", "users", nil)
+	if e != nil {
+		t.Fatalf("account read users: %v", e)
+	}
+	if users, ok := out.([]osadapter.UserInfo); !ok || len(users) != 1 || users[0].Username != "alice" {
+		t.Fatalf("account users = %#v", out)
+	}
+	out, e = b.Invoke(ctx, authorized("system.account.read"), "system.account.read", "groups", nil)
+	if e != nil {
+		t.Fatalf("account read groups: %v", e)
+	}
+	if groups, ok := out.([]osadapter.GroupInfo); !ok || len(groups) != 1 || groups[0].Name != "staff" {
+		t.Fatalf("account groups = %#v", out)
+	}
+	if _, e := b.Invoke(ctx, authorized("system.account.read"), "system.account.read", "bogus", nil); e == nil || e.Code != errs.InvalidArgument {
+		t.Fatalf("account read invalid operation = %v, want INVALID_ARGUMENT", e)
+	}
+
+	out, e = b.Invoke(ctx, authorized("system.account.write"), "system.account.write", "user_apply", map[string]any{
+		"change": map[string]any{"action": "create", "username": "bob", "password": "s3cret", "groups": []any{"staff"}},
+	})
+	if e != nil {
+		t.Fatalf("user_apply: %v", e)
+	}
+	if okOut, ok := out.(map[string]any); !ok || okOut["ok"] != true {
+		t.Fatalf("user_apply result = %#v, want {ok:true}", out)
+	}
+	if len(a.userChanges) != 1 {
+		t.Fatalf("user change count = %d, want 1", len(a.userChanges))
+	}
+	if c := a.userChanges[0]; c.Action != "create" || c.Username != "bob" || c.Password != "s3cret" || len(c.Groups) != 1 || c.Groups[0] != "staff" {
+		t.Fatalf("decoded UserChange = %#v", c)
+	}
+
+	out, e = b.Invoke(ctx, authorized("system.account.write"), "system.account.write", "group_apply", map[string]any{
+		"change": map[string]any{"action": "add_member", "name": "staff", "member": "bob"},
+	})
+	if e != nil {
+		t.Fatalf("group_apply: %v", e)
+	}
+	if okOut, ok := out.(map[string]any); !ok || okOut["ok"] != true {
+		t.Fatalf("group_apply result = %#v, want {ok:true}", out)
+	}
+	if len(a.groupChanges) != 1 || a.groupChanges[0].Action != "add_member" || a.groupChanges[0].Name != "staff" || a.groupChanges[0].Member != "bob" {
+		t.Fatalf("decoded GroupChange = %#v", a.groupChanges)
+	}
+
+	// Missing or malformed change arguments are INVALID_ARGUMENT and never
+	// reach the adapter.
+	for _, args := range []map[string]any{
+		{},
+		{"change": "not-an-object"},
+		{"change": nil},
+	} {
+		if _, e := b.Invoke(ctx, authorized("system.account.write"), "system.account.write", "user_apply", args); e == nil || e.Code != errs.InvalidArgument {
+			t.Fatalf("user_apply args %#v = %v, want INVALID_ARGUMENT", args, e)
+		}
+	}
+	if len(a.userChanges) != 1 {
+		t.Fatalf("invalid user_apply reached adapter: %d changes", len(a.userChanges))
+	}
+	if _, e := b.Invoke(ctx, authorized("system.account.write"), "system.account.write", "bogus", map[string]any{}); e == nil || e.Code != errs.InvalidArgument {
+		t.Fatalf("account write invalid operation = %v, want INVALID_ARGUMENT", e)
+	}
+	// The account primitives need the adapter.
+	if _, e := (&Broker{}).Invoke(ctx, authorized("system.account.read"), "system.account.read", "users", nil); e == nil || e.Code != errs.Unsupported {
+		t.Fatalf("account read without adapter = %v, want UNSUPPORTED", e)
+	}
+}
+
+func TestBrokerAuthorizeFilePath(t *testing.T) {
+	root := t.TempDir()
+	resolvedRoot, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		t.Fatalf("resolve root: %v", err)
+	}
+	b := &Broker{FileRoots: map[string][]string{"test.plugin": {root}}}
+
+	inside := filepath.Join(root, "dir", "file.txt")
+	clean, e := b.AuthorizeFilePath("test.plugin", inside, true)
+	if e != nil {
+		t.Fatalf("authorize inside root: %v", e)
+	}
+	if clean != filepath.Join(resolvedRoot, "dir", "file.txt") {
+		t.Fatalf("authorized path = %q", clean)
+	}
+	if _, e := b.AuthorizeFilePath("test.plugin", "/etc/passwd", false); e == nil || e.Code != errs.CapabilityDenied {
+		t.Fatalf("authorize outside root = %v, want CAPABILITY_DENIED", e)
+	}
+	if _, e := b.AuthorizeFilePath("unknown.plugin", inside, false); e == nil || e.Code != errs.CapabilityDenied {
+		t.Fatalf("authorize plugin without roots = %v, want CAPABILITY_DENIED", e)
+	}
+	if _, e := b.AuthorizeFilePath("test.plugin", "", false); e == nil || e.Code != errs.InvalidArgument {
+		t.Fatalf("authorize empty path = %v, want INVALID_ARGUMENT", e)
 	}
 }

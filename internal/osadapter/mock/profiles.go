@@ -32,6 +32,8 @@ type profile struct {
 	tasks           []contract.ScheduledTask
 	firewall        contract.FirewallInfo
 	metrics         contract.Metrics
+	users           []contract.UserInfo
+	groups          []contract.GroupInfo
 }
 
 func disk(device, mountPoint, fs string, total, used uint64) contract.DiskInfo {

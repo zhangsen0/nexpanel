@@ -293,6 +293,28 @@ func (a *Adapter) Capabilities(ctx context.Context) (contract.CapabilityReport, 
 		set(contract.CapPackageInstall, false, managersReason)
 	}
 
+	// Local account databases and shadow-utils mutation tools.
+	if fileExists(a.hostPath("/etc/passwd")) {
+		set(contract.CapUserList, true, "")
+	} else {
+		set(contract.CapUserList, false, "passwd file not found (/etc/passwd)")
+	}
+	if fileExists(a.hostPath("/etc/group")) {
+		set(contract.CapGroupList, true, "")
+	} else {
+		set(contract.CapGroupList, false, "group file not found (/etc/group)")
+	}
+	if missing := a.missingAccountTools(userApplyTools); len(missing) == 0 {
+		set(contract.CapUserApply, true, "")
+	} else {
+		set(contract.CapUserApply, false, accountMissingToolsReason(missing))
+	}
+	if missing := a.missingAccountTools(groupApplyTools); len(missing) == 0 {
+		set(contract.CapGroupApply, true, "")
+	} else {
+		set(contract.CapGroupApply, false, accountMissingToolsReason(missing))
+	}
+
 	return contract.CapabilityReport{
 		OS:           runtime.GOOS,
 		Distro:       rel["ID"],

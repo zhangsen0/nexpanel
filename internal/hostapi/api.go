@@ -12,13 +12,16 @@ import (
 
 // RequestContext is injected by the core and cannot be forged by plugins.
 type RequestContext struct {
-	PluginID     string
-	PluginVer    string
-	UserID       string
-	Role         string
-	RequestID    string
-	Capabilities map[string]bool
-	ApprovedCaps map[string]bool
+	PluginID  string
+	PluginVer string
+	// FileRootsPluginID optionally overrides the plugin whose filesystem roots
+	// apply to this invocation. Provider calls keep the consumer plugin id here.
+	FileRootsPluginID string
+	UserID            string
+	Role              string
+	RequestID         string
+	Capabilities      map[string]bool
+	ApprovedCaps      map[string]bool
 }
 
 // Bridge is the narrow contract implemented by the core's host API bridge.

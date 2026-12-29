@@ -109,20 +109,39 @@ type UISpec struct {
 }
 
 type Manifest struct {
-	SchemaVersion  int               `json:"schema_version"`
-	ID             string            `json:"id"`
-	Name           string            `json:"name"`
-	Version        string            `json:"version"`
-	Description    string            `json:"description"`
-	Vendor         string            `json:"vendor"`
-	APIVersion     string            `json:"api_version"`
-	MinCoreVersion string            `json:"min_core_version"`
-	Platforms      []string          `json:"platforms"`
-	Entrypoints    map[string]string `json:"entrypoints"`
-	UI             *UISpec           `json:"ui,omitempty"`
-	Capabilities   []string          `json:"capabilities"`
-	Limits         Limits            `json:"limits"`
-	Dependencies   []Dependency      `json:"dependencies,omitempty"`
+	SchemaVersion  int                     `json:"schema_version"`
+	ID             string                  `json:"id"`
+	Name           string                  `json:"name"`
+	Version        string                  `json:"version"`
+	Description    string                  `json:"description"`
+	Vendor         string                  `json:"vendor"`
+	APIVersion     string                  `json:"api_version"`
+	MinCoreVersion string                  `json:"min_core_version"`
+	Platforms      []string                `json:"platforms"`
+	Entrypoints    map[string]string       `json:"entrypoints"`
+	UI             *UISpec                 `json:"ui,omitempty"`
+	Capabilities   []string                `json:"capabilities"`
+	Provides       []ProvidedCapability    `json:"provides,omitempty"`
+	Requires       []CapabilityRequirement `json:"requires,omitempty"`
+	Limits         Limits                  `json:"limits"`
+	Dependencies   []Dependency            `json:"dependencies,omitempty"`
+}
+
+// ProvidedCapability declares one capability that a provider plugin exports to
+// other plugins. Entrypoint names a key in the manifest's Entrypoints map.
+type ProvidedCapability struct {
+	Capability string   `json:"capability"`
+	Version    string   `json:"version"`
+	Entrypoint string   `json:"entrypoint"`
+	Operations []string `json:"operations"`
+}
+
+// CapabilityRequirement declares a provider capability that a consumer plugin
+// needs. Version is the minimum provider capability version (SemVer) and must
+// be satisfied by the active provider.
+type CapabilityRequirement struct {
+	Capability string `json:"capability"`
+	Version    string `json:"version"`
 }
 
 // ValidateOptions supplies context needed to validate compatibility.
@@ -130,7 +149,10 @@ type ValidateOptions struct {
 	CoreVersion       string
 	Platform          string
 	KnownCapabilities map[string]bool
-	Builtin           bool
+	// ProviderCapabilities is the set of capabilities that plugins are allowed
+	// to export through the provider mechanism. Nil skips the membership check.
+	ProviderCapabilities map[string]bool
+	Builtin              bool
 }
 
 // Issue is a single manifest validation problem with a JSONPath-like location.
@@ -154,13 +176,14 @@ func (is Issues) Error() string {
 }
 
 var (
-	idRe       = regexp.MustCompile(`^[a-z0-9][a-z0-9.-]{1,127}$`)
-	semverRe   = regexp.MustCompile(`^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$`)
-	capRe      = regexp.MustCompile(`^[a-z][a-z0-9_]*(\.[a-z0-9_]+)+$`)
-	fnRe       = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
-	routeRe    = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]*$`)
-	itemIDRe   = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]*$`)
-	entrypoint = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+	idRe        = regexp.MustCompile(`^[a-z0-9][a-z0-9.-]{1,127}$`)
+	semverRe    = regexp.MustCompile(`^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$`)
+	capRe       = regexp.MustCompile(`^[a-z][a-z0-9_]*(\.[a-z0-9_]+)+$`)
+	fnRe        = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+	routeRe     = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]*$`)
+	itemIDRe    = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]*$`)
+	entrypoint  = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+	operationRe = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
 )
 
 // Validate parses and validates raw manifest bytes. Unknown JSON fields are
@@ -257,6 +280,7 @@ func (m *Manifest) Validate(opts ValidateOptions) Issues {
 			add(fmt.Sprintf("$.capabilities[%d]", i), "unknown capability %q", c)
 		}
 	}
+	is = append(is, m.validateProviders(opts)...)
 	if m.Limits.MemoryBytes < 0 || m.Limits.MemoryBytes > MaxMemoryBytes {
 		add("$.limits.memory_bytes", "must be between 0 and %d", MaxMemoryBytes)
 	}
@@ -279,6 +303,108 @@ func (m *Manifest) Validate(opts ValidateOptions) Issues {
 	}
 	is = append(is, m.validateUI()...)
 	return is
+}
+
+// validateProviders checks the provider declaration and consumer requirement
+// sections. Both sections are optional so existing manifests remain valid.
+func (m *Manifest) validateProviders(opts ValidateOptions) Issues {
+	var is Issues
+	add := func(path, format string, args ...any) {
+		is = append(is, Issue{Path: path, Message: fmt.Sprintf(format, args...)})
+	}
+	provided := map[string]bool{}
+	for i, p := range m.Provides {
+		base := fmt.Sprintf("$.provides[%d]", i)
+		if !capRe.MatchString(p.Capability) {
+			add(base+".capability", "invalid capability name %q", p.Capability)
+		}
+		if provided[p.Capability] {
+			add(base+".capability", "duplicate provided capability %q", p.Capability)
+		}
+		provided[p.Capability] = true
+		if !semverRe.MatchString(p.Version) {
+			add(base+".version", "must be SemVer")
+		}
+		if p.Entrypoint == "" {
+			add(base+".entrypoint", "is required")
+		} else if _, ok := m.Entrypoints[p.Entrypoint]; !ok {
+			add(base+".entrypoint", "entrypoint %q is not declared in entrypoints", p.Entrypoint)
+		}
+		if len(p.Operations) == 0 {
+			add(base+".operations", "must declare at least one operation")
+		}
+		seenOp := map[string]bool{}
+		for j, op := range p.Operations {
+			if !operationRe.MatchString(op) {
+				add(fmt.Sprintf("%s.operations[%d]", base, j), "invalid operation name %q", op)
+			}
+			if seenOp[op] {
+				add(fmt.Sprintf("%s.operations[%d]", base, j), "duplicate operation %q", op)
+			}
+			seenOp[op] = true
+		}
+		if opts.ProviderCapabilities != nil && !opts.ProviderCapabilities[p.Capability] {
+			add(base+".capability", "capability %q is not a provider capability", p.Capability)
+		}
+	}
+	required := map[string]bool{}
+	for i, r := range m.Requires {
+		base := fmt.Sprintf("$.requires[%d]", i)
+		if !capRe.MatchString(r.Capability) {
+			add(base+".capability", "invalid capability name %q", r.Capability)
+		}
+		if required[r.Capability] {
+			add(base+".capability", "duplicate required capability %q", r.Capability)
+		}
+		required[r.Capability] = true
+		if !semverRe.MatchString(r.Version) {
+			add(base+".version", "must be SemVer minimum provider capability version")
+		}
+		if !seenCapabilities(m.Capabilities, r.Capability) {
+			add(base+".capability", "capability %q must also be declared in capabilities for approval", r.Capability)
+		}
+		if provided[r.Capability] {
+			add(base+".capability", "plugin cannot require capability %q that it provides itself", r.Capability)
+		}
+		if opts.ProviderCapabilities != nil && !opts.ProviderCapabilities[r.Capability] {
+			add(base+".capability", "capability %q is not a provider capability", r.Capability)
+		}
+	}
+	if opts.ProviderCapabilities != nil {
+		for i, c := range m.Capabilities {
+			if opts.ProviderCapabilities[c] && !required[c] {
+				add(fmt.Sprintf("$.capabilities[%d]", i), "provider capability %q must also be declared in requires", c)
+			}
+		}
+	}
+	return is
+}
+
+// CapabilitySatisfies reports whether a provider's capability version meets a
+// consumer's minimum required version. A required version of "" is satisfied
+// by any valid provider version. Invalid versions never satisfy a non-empty
+// requirement.
+func CapabilitySatisfies(providerVersion, requiredVersion string) bool {
+	if requiredVersion == "" {
+		return true
+	}
+	if !semverRe.MatchString(providerVersion) || !semverRe.MatchString(requiredVersion) {
+		return false
+	}
+	return CompareSemver(providerVersion, requiredVersion) >= 0
+}
+
+// Provided returns the provider declaration for capability, if present.
+func (m *Manifest) Provided(capability string) (ProvidedCapability, bool) {
+	if m == nil {
+		return ProvidedCapability{}, false
+	}
+	for _, p := range m.Provides {
+		if p.Capability == capability {
+			return p, true
+		}
+	}
+	return ProvidedCapability{}, false
 }
 
 func (m *Manifest) validateUI() Issues {

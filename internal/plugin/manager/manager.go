@@ -79,7 +79,11 @@ type Options struct {
 	CoreVersion string
 	Platform    string
 	KnownCaps   map[string]bool
-	Logger      func(format string, args ...any)
+	// ProviderCaps is the set of capabilities that plugins may provide
+	// through the provider mechanism. Nil skips the manifest membership
+	// checks for backward compatibility.
+	ProviderCaps map[string]bool
+	Logger       func(format string, args ...any)
 }
 
 type Manager struct {
@@ -88,9 +92,10 @@ type Manager struct {
 	opts    Options
 	builtin BuiltinProvider
 
-	mu      sync.RWMutex
-	entries map[string]*Entry
-	modules map[string]*cachedModule
+	mu        sync.RWMutex
+	entries   map[string]*Entry
+	modules   map[string]*cachedModule
+	providers map[string]providerBinding
 }
 
 type cachedModule struct {
@@ -99,6 +104,10 @@ type cachedModule struct {
 }
 
 // New loads installed plugins from storage and overlays the embedded builtins.
+// Conflicting active providers for the same capability fail startup. A
+// consumer whose required provider is missing is still loaded (its persisted
+// state is preserved); provider calls fail until a satisfying provider is
+// active, and later install/enable/update operations enforce the requirement.
 func New(st *storage.Store, bridge HostCaller, opts Options, provider BuiltinProvider) (*Manager, error) {
 	if opts.PluginsDir == "" {
 		opts.PluginsDir = "plugins"
@@ -106,6 +115,7 @@ func New(st *storage.Store, bridge HostCaller, opts Options, provider BuiltinPro
 	m := &Manager{
 		st: st, bridge: bridge, opts: opts, builtin: provider,
 		entries: map[string]*Entry{}, modules: map[string]*cachedModule{},
+		providers: map[string]providerBinding{},
 	}
 	if err := m.load(); err != nil {
 		return nil, err
@@ -167,6 +177,9 @@ func (m *Manager) load() error {
 				return err
 			}
 		}
+	}
+	if perr := m.recomputeProvidersLocked(); perr != nil {
+		return perr
 	}
 	return nil
 }
@@ -250,6 +263,7 @@ func (m *Manager) Install(ctx context.Context, rc hostapi.RequestContext, cand C
 	}
 	issues := cand.Manifest.Validate(manifest.ValidateOptions{
 		CoreVersion: m.opts.CoreVersion, Platform: m.opts.Platform, KnownCapabilities: m.opts.KnownCaps,
+		ProviderCapabilities: m.opts.ProviderCaps,
 	})
 	if len(issues) > 0 {
 		return nil, &errs.Error{Code: errs.PluginInvalid, Message: "插件清单无效: " + issues.Error()}
@@ -282,6 +296,13 @@ func (m *Manager) Install(ctx context.Context, rc hostapi.RequestContext, cand C
 			oldCopy = cloneEntry(existing)
 		}
 	}
+	m.mu.Lock()
+	probe := &Entry{Manifest: cand.Manifest, State: StateActive, Granted: granted}
+	if aerr := m.checkEntryActivationLocked(probe, m.entries[cand.Manifest.ID]); aerr != nil {
+		m.mu.Unlock()
+		return nil, aerr
+	}
+	m.mu.Unlock()
 
 	finalDir := filepath.Join(m.opts.PluginsDir, cand.Manifest.ID, cand.Manifest.Version)
 	if _, err := os.Stat(finalDir); err == nil {
@@ -317,6 +338,11 @@ func (m *Manager) Install(ctx context.Context, rc hostapi.RequestContext, cand C
 	m.mu.Lock()
 	m.entries[entry.Manifest.ID] = entry
 	m.modules[entry.Manifest.ID] = nil
+	if perr := m.recomputeProvidersLocked(); perr != nil {
+		m.mu.Unlock()
+		m.restore(oldCopy, entry.Manifest.ID, finalDir)
+		return nil, perr
+	}
 	m.mu.Unlock()
 	if err := m.persist(entry); err != nil {
 		m.restore(oldCopy, entry.Manifest.ID, finalDir)
@@ -364,6 +390,9 @@ func (m *Manager) restore(old *Entry, id, newDir string) {
 		_ = m.persist(old)
 	}
 	delete(m.modules, id)
+	if perr := m.recomputeProvidersLocked(); perr != nil {
+		m.logf("failed to recompute providers after restore: %v", perr)
+	}
 	m.mu.Unlock()
 	if newDir != "" {
 		_ = os.RemoveAll(newDir)
@@ -448,8 +477,18 @@ func (m *Manager) Rollback(ctx context.Context, rc hostapi.RequestContext, id st
 		InstalledAt: e.InstalledAt, UpdatedAt: time.Now().UTC(), Previous: newPrev,
 		pkg: os.DirFS(prev.Dir), module: modBytes, grantedSet: toSet(prev.Granted),
 	}
+	if aerr := m.checkEntryActivationLocked(restored, e); aerr != nil {
+		m.mu.Unlock()
+		return nil, aerr
+	}
 	m.entries[id] = restored
 	delete(m.modules, id)
+	if perr := m.recomputeProvidersLocked(); perr != nil {
+		m.entries[id] = e
+		_ = m.recomputeProvidersLocked()
+		m.mu.Unlock()
+		return nil, perr
+	}
 	m.mu.Unlock()
 	if err := m.persist(restored); err != nil {
 		return nil, errs.Wrap(err)
@@ -474,15 +513,37 @@ func (m *Manager) SetEnabled(ctx context.Context, rc hostapi.RequestContext, id 
 	}
 	oldState := e.State
 	if enabled {
+		if oldState != StateActive {
+			probe := cloneEntry(e)
+			probe.State = StateActive
+			if aerr := m.checkEntryActivationLocked(probe, e); aerr != nil {
+				m.mu.Unlock()
+				return nil, aerr
+			}
+		}
+	} else if oldState == StateActive {
+		if dep := m.providerRequiredByLocked(e); dep != nil {
+			m.mu.Unlock()
+			return nil, errs.New(errs.Conflict, fmt.Sprintf("插件 %s 提供的系统能力仍被插件 %s 使用，不能停用", id, dep.Manifest.ID))
+		}
+	}
+	if enabled {
 		e.State = StateActive
 	} else {
 		e.State = StateDisabled
 	}
 	e.UpdatedAt = time.Now().UTC()
+	if perr := m.recomputeProvidersLocked(); perr != nil {
+		e.State = oldState
+		_ = m.recomputeProvidersLocked()
+		m.mu.Unlock()
+		return nil, perr
+	}
 	m.mu.Unlock()
 	if err := m.persist(e); err != nil {
 		m.mu.Lock()
 		e.State = oldState
+		_ = m.recomputeProvidersLocked()
 		m.mu.Unlock()
 		return nil, errs.Wrap(err)
 	}
@@ -497,6 +558,7 @@ func (m *Manager) SetEnabled(ctx context.Context, rc hostapi.RequestContext, id 
 	if _, lerr := m.runLifecycle(ctx, e, event, lifecycleRC); lerr != nil {
 		m.mu.Lock()
 		e.State = oldState
+		_ = m.recomputeProvidersLocked()
 		m.mu.Unlock()
 		if perr := m.persist(e); perr != nil {
 			m.logf("failed to persist enable/disable rollback: %v", perr)
@@ -518,6 +580,9 @@ func (m *Manager) Remove(ctx context.Context, id string) (map[string]any, *errs.
 	if e.Builtin {
 		return nil, errs.New(errs.Conflict, "内置插件不可卸载")
 	}
+	if dep := m.providerRequiredByLocked(e); dep != nil {
+		return nil, errs.New(errs.Conflict, fmt.Sprintf("插件 %s 提供的系统能力仍被插件 %s 使用，不能卸载", id, dep.Manifest.ID))
+	}
 	for _, other := range m.entries {
 		if other.Manifest.ID == id {
 			continue
@@ -530,8 +595,14 @@ func (m *Manager) Remove(ctx context.Context, id string) (map[string]any, *errs.
 	}
 	delete(m.entries, id)
 	delete(m.modules, id)
+	if perr := m.recomputeProvidersLocked(); perr != nil {
+		m.entries[id] = e
+		_ = m.recomputeProvidersLocked()
+		return nil, perr
+	}
 	if err := m.st.Delete(pluginsNS, id); err != nil {
 		m.entries[id] = e
+		_ = m.recomputeProvidersLocked()
 		return nil, errs.Wrap(err)
 	}
 	return map[string]any{"id": id, "removed": true, "data_preserved": true}, nil
@@ -639,18 +710,6 @@ func (m *Manager) Invoke(ctx context.Context, user rbac.User, requestID, pluginI
 		Role: string(user.Role), RequestID: requestID,
 		Capabilities: rbac.CapabilityMap(user), ApprovedCaps: approved,
 	}
-	limits := e.Manifest.Limits.Effective()
-	host := func(c context.Context, name string, hargs []nvm.Value) (nvm.Value, *errs.Error) {
-		return m.bridge.Call(c, rc, name, hargs)
-	}
-	vm, verr := nvm.New(mod, nvm.Limits{
-		Fuel: limits.FuelPerCall, StackDepth: nvm.MaxStack,
-		MemoryBytes: limits.MemoryBytes, Timeout: time.Duration(limits.TimeoutMS) * time.Millisecond,
-		MaxOutput: limits.MaxOutputBytes,
-	}, host)
-	if verr != nil {
-		return nil, errs.Wrap(verr)
-	}
 	var vmArgs []nvm.Value
 	argMap := nvm.FromInterface(args)
 	switch {
@@ -664,11 +723,34 @@ func (m *Manager) Invoke(ctx context.Context, user rbac.User, requestID, pluginI
 	default:
 		return nil, errs.New(errs.PluginInvalid, "入口函数参数个数不受支持")
 	}
-	out, err := vm.Call(ctx, fnName, vmArgs)
+	out, err := m.runEntrypoint(ctx, e, mod, fnName, vmArgs, rc)
 	if err != nil {
 		if err.Code == errs.PluginRuntimeError || err.Code == errs.PluginHostDenied {
 			m.logf("plugin call failed: plugin=%s version=%s method=%s request=%s code=%s", pluginID, e.Manifest.Version, method, requestID, err.Code)
 		}
+		return nil, err
+	}
+	return out, nil
+}
+
+// runEntrypoint hosts one already-resolved entrypoint function in a fresh VM
+// using the plugin manifest limits and the supplied RequestContext. Callers
+// must not hold manager locks while it executes.
+func (m *Manager) runEntrypoint(ctx context.Context, e *Entry, mod *nvm.Module, fnName string, vmArgs []nvm.Value, rc hostapi.RequestContext) (any, *errs.Error) {
+	limits := e.Manifest.Limits.Effective()
+	host := func(c context.Context, name string, hargs []nvm.Value) (nvm.Value, *errs.Error) {
+		return m.bridge.Call(c, rc, name, hargs)
+	}
+	vm, verr := nvm.New(mod, nvm.Limits{
+		Fuel: limits.FuelPerCall, StackDepth: nvm.MaxStack,
+		MemoryBytes: limits.MemoryBytes, Timeout: time.Duration(limits.TimeoutMS) * time.Millisecond,
+		MaxOutput: limits.MaxOutputBytes,
+	}, host)
+	if verr != nil {
+		return nil, errs.Wrap(verr)
+	}
+	out, err := vm.Call(ctx, fnName, vmArgs)
+	if err != nil {
 		return nil, err
 	}
 	res := out.Interface()

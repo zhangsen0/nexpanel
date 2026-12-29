@@ -17,6 +17,8 @@ import (
 	"github.com/zhangsen0/nexpanel/internal/auth"
 	"github.com/zhangsen0/nexpanel/internal/capability"
 	"github.com/zhangsen0/nexpanel/internal/config"
+	"github.com/zhangsen0/nexpanel/internal/containers"
+	"github.com/zhangsen0/nexpanel/internal/database"
 	"github.com/zhangsen0/nexpanel/internal/errs"
 	"github.com/zhangsen0/nexpanel/internal/events"
 	"github.com/zhangsen0/nexpanel/internal/hostapi"
@@ -26,6 +28,7 @@ import (
 	"github.com/zhangsen0/nexpanel/internal/plugin/manager"
 	"github.com/zhangsen0/nexpanel/internal/rbac"
 	"github.com/zhangsen0/nexpanel/internal/storage"
+	"github.com/zhangsen0/nexpanel/internal/stream"
 )
 
 // Options carries injectable collaborators used by tests and development.
@@ -50,6 +53,9 @@ type App struct {
 	Market  *MarketService
 	Broker  *capability.Broker
 	Host    *hostapi.CoreBridge
+	// FileStream implements the streaming filesystem primitives and serves
+	// signed transfer URLs at /api/v1/transfers/{token}.
+	FileStream *stream.Service
 	// Update is nil when no update source/key is configured.
 	Update *UpdateService
 
@@ -107,6 +113,11 @@ func New(ctx context.Context, cfg config.Config, opts Options) (*App, error) {
 		AllowPackageInstall: cfg.AllowPackageInstall,
 	}
 	app.Broker = broker
+	fileStream := stream.New(osAdapter, broker.AuthorizeFilePath, stream.Options{})
+	broker.FileStream = fileStream
+	broker.Containers = containers.New(containers.Options{})
+	broker.Databases = database.New(database.Options{})
+	app.FileStream = fileStream
 	host := &hostapi.CoreBridge{
 		Broker: broker, Store: st,
 		EnqueueJob: app.enqueueJob, PublishEvent: app.publishPluginEvent, WriteLog: app.pluginLog,
@@ -119,7 +130,8 @@ func New(ctx context.Context, cfg config.Config, opts Options) (*App, error) {
 	pm, err := manager.New(st, host, manager.Options{
 		PluginsDir:  cfg.DataDir + string(osPathSeparator()) + "plugins",
 		CoreVersion: config.Version, Platform: platform, KnownCaps: rbac.KnownSet(),
-		Logger: func(format string, args ...any) { log.Info(fmt.Sprintf(format, args...)) },
+		ProviderCaps: rbac.ProviderSet(),
+		Logger:       func(format string, args ...any) { log.Info(fmt.Sprintf(format, args...)) },
 	}, provider)
 	if err != nil {
 		log.Close()
@@ -127,6 +139,7 @@ func New(ctx context.Context, cfg config.Config, opts Options) (*App, error) {
 		return nil, err
 	}
 	app.Plugins = pm
+	broker.Providers = pm
 	app.restoreJobHandlers()
 	ms, err := NewMarketService(cfg, st, pm, config.Version, platform, log)
 	if err != nil {
@@ -320,15 +333,7 @@ func (a *App) auditHostCall(rc hostapi.RequestContext, capabilityName, operation
 	if a.Audit == nil {
 		return
 	}
-	safe := make(map[string]any, len(args))
-	for k, v := range args {
-		switch k {
-		case "data", "content", "data_base64", "body", "password", "token", "secret", "authorization", "cookie":
-			safe[k] = "[REDACTED]"
-		default:
-			safe[k] = v
-		}
-	}
+	safe := redactAuditArgs(args)
 	result := "success"
 	code := ""
 	if e != nil {

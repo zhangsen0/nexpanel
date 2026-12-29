@@ -66,10 +66,11 @@ type prepared struct {
 // and the supplied platform.
 func validateOptions(schema *sdk.HostAPISchema, platform string, builtin bool) manifest.ValidateOptions {
 	return manifest.ValidateOptions{
-		CoreVersion:       CoreVersion,
-		Platform:          platform,
-		KnownCapabilities: schema.KnownCapabilityIDs(),
-		Builtin:           builtin,
+		CoreVersion:          CoreVersion,
+		Platform:             platform,
+		KnownCapabilities:    schema.KnownCapabilityIDs(),
+		ProviderCapabilities: schema.ProviderCapabilityIDs(),
+		Builtin:              builtin,
 	}
 }
 
@@ -181,6 +182,7 @@ func checkCompiled(m *manifest.Manifest, res *nexscript.Result, schema *sdk.Host
 	used := map[string]bool{}
 	hostNames := schema.HostCallNames()
 	knownCaps := schema.KnownCapabilityIDs()
+	providerPlugin := len(m.Provides) > 0
 	for _, hc := range res.HostCalls {
 		if !hostNames[hc.Name] {
 			return nil, fmt.Errorf("%s:%d:%d: host call %q is not declared in sdk/host-api.schema.json", hc.File, hc.Line, hc.Col, hc.Name)
@@ -188,7 +190,10 @@ func checkCompiled(m *manifest.Manifest, res *nexscript.Result, schema *sdk.Host
 		if hc.Name != "panel.core.invoke" {
 			continue
 		}
-		if hc.Capability == "" || hc.Operation == "" {
+		if hc.Capability == "" {
+			return nil, fmt.Errorf("%s:%d:%d: panel.core.invoke requires string literal capability and operation arguments so permissions can be checked", hc.File, hc.Line, hc.Col)
+		}
+		if hc.Operation == "" && !providerPlugin {
 			return nil, fmt.Errorf("%s:%d:%d: panel.core.invoke requires string literal capability and operation arguments so permissions can be checked", hc.File, hc.Line, hc.Col)
 		}
 		if !knownCaps[hc.Capability] {
@@ -197,7 +202,9 @@ func checkCompiled(m *manifest.Manifest, res *nexscript.Result, schema *sdk.Host
 		if !declared[hc.Capability] {
 			return nil, fmt.Errorf("%s:%d:%d: capability %q is used but not declared in plugin.json capabilities", hc.File, hc.Line, hc.Col, hc.Capability)
 		}
-		if capDef, ok := schema.Capability(hc.Capability); ok {
+		// Provider plugins forward the dynamic operation they were dispatched
+		// by the provider router; the capability itself must still be literal.
+		if capDef, ok := schema.Capability(hc.Capability); ok && hc.Operation != "" {
 			foundOp := false
 			for _, op := range capDef.Operations {
 				if op.Name == hc.Operation {

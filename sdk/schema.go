@@ -42,14 +42,18 @@ type Permissions struct {
 
 // Capability is one capability in the schema.
 type Capability struct {
-	ID                   string      `json:"id"`
-	Title                string      `json:"title"`
-	Description          string      `json:"description"`
-	Risk                 string      `json:"risk"`
-	Platforms            []string    `json:"platforms"`
-	RequiresConfirmation bool        `json:"requires_confirmation"`
-	Operations           []Operation `json:"operations"`
-	Examples             []string    `json:"examples"`
+	ID                   string   `json:"id"`
+	Title                string   `json:"title"`
+	Description          string   `json:"description"`
+	Risk                 string   `json:"risk"`
+	Platforms            []string `json:"platforms"`
+	RequiresConfirmation bool     `json:"requires_confirmation"`
+	// Provider marks capabilities that are implemented by a provider plugin
+	// (declared through the manifest's provides field) rather than by core.
+	// Core still owns their permission names, schema and approval checks.
+	Provider   bool        `json:"provider,omitempty"`
+	Operations []Operation `json:"operations"`
+	Examples   []string    `json:"examples"`
 }
 
 // Operation is one structured operation of a capability.
@@ -132,6 +136,18 @@ func (s *HostAPISchema) KnownCapabilityIDs() map[string]bool {
 	out := make(map[string]bool, len(s.Capabilities))
 	for _, c := range s.Capabilities {
 		out[c.ID] = true
+	}
+	return out
+}
+
+// ProviderCapabilityIDs returns the set of capability ids that may be
+// provided by a provider plugin (those marked provider: true in the schema).
+func (s *HostAPISchema) ProviderCapabilityIDs() map[string]bool {
+	out := map[string]bool{}
+	for _, c := range s.Capabilities {
+		if c.Provider {
+			out[c.ID] = true
+		}
 	}
 	return out
 }

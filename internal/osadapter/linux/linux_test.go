@@ -113,6 +113,8 @@ func TestCapabilityDetectionWithFakeTools(t *testing.T) {
 		contract.CapFirewallApply, contract.CapNetworkApply,
 		contract.CapSchedulerApply, contract.CapPackageInstall,
 		contract.CapFilesystemACLRead, contract.CapFilesystemACLWrite,
+		contract.CapUserList, contract.CapGroupList,
+		contract.CapUserApply, contract.CapGroupApply,
 		contract.CapPackageManagers, contract.CapPackageQuery,
 	} {
 		c := rep.Capabilities[key]

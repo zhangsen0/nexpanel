@@ -15,6 +15,7 @@
 - **插件即功能**：插件由 SDK 编译为 `module.nvm`，清单声明权限与一级/二级导航；安装启用后菜单自动出现。
 - **插件单仓库维护**：内置、示例和官方插件源码统一在 [`nexpanel-plugins`](https://github.com/zhangsen0/nexpanel-plugins)，核心仓库只保留同步生成的嵌入快照。
 - **能力代理**：每次 Host API 调用都重新校验用户能力、插件已批准能力、参数和路径根目录。
+- **插件能力提供者**：内置服务插件可以导出 capability 给其他插件，支持 manifest `provides`/`requires`、操作白名单、版本约束、生命周期依赖和独立审计；官方提供容器、数据库、系统账户、流式备份四个服务插件。
 - **内嵌 WAL+Snapshot 存储**：原子批次、崩溃重放、校验和、只读损坏保护。
 - **持久任务队列**：有界队列、全局/单插件并发限制、取消、重试、分片日志、SSE。
 - **GitHub 静态市场**：两级索引、Ed25519 规范 JSON 签名、包摘要+签名校验、安全解压、安装/升级/回滚事务和离线缓存。
@@ -25,7 +26,7 @@
 ## 环境
 
 - 构建：Go 1.24+；目标主机不需要安装 Go。
-- 首批平台：Linux amd64/arm64、Windows amd64（Windows 目前为能力骨架，见“当前边界”）。
+- 首批平台：Linux amd64/arm64、Windows amd64（Windows 适配器已实现，真实 Windows Server 集成验证见“当前边界”）。
 
 ## 快速开始
 
@@ -134,6 +135,10 @@ updates/              签名后的核心更新元数据示例
 | `core.process-manager` | 进程列表/信号、服务列表/控制 | 系统管理 |
 | `core.task-center` | 任务列表、详情、分页日志、取消 | 系统管理 |
 | `core.plugin-center` | 市场、已安装、更新、回滚、市场源 | 系统管理 |
+| `core.container-service` | 容器运行时能力提供者（container.read/control/create） | 无 UI |
+| `core.database-service` | MySQL/PostgreSQL 客户端能力提供者（database.read/manage） | 无 UI |
+| `core.user-service` | 系统用户/用户组能力提供者（system.user.*/system.group.*） | 无 UI |
+| `core.backup-service` | 流式备份能力提供者（backup.stream/archive/transfer/copy/hash） | 无 UI |
 
 内置插件与市场插件走同一 Manifest、NVM、Host API 和权限代理；差异仅在内置注册表不允许卸载。
 
@@ -198,13 +203,14 @@ CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build ./cmd/paneld
 ## 当前边界（明确不做假成功）
 
 - Linux/Windows 的 `NetworkApply`、`FirewallApply` 已实现快照、自动回滚定时器、`confirm`/`rollback` 操作；控制面不内置网络连通性探测和图形化变更确认页，调用方需在超时前确认，否则适配器自动恢复快照。
-- Windows 适配器已实现架构定义的完整 OSAdapter 接口（Win32 + 固定参数的内置工具），但当前环境没有真实 Windows 主机，Windows 原生路径仅做交叉编译和解析器测试，仍需在 Windows Server 上做集成验证；Windows Service 安装和 Windows 上的核心自更新尚未实现，当前需要前台运行。
+- Windows 适配器已实现架构定义的完整 OSAdapter 接口（Win32 + 固定参数的内置工具），并补充了 Win32 账户/权限/ACL 等能力；交叉编译、解析器测试和 Wine 下 Win32/HTTP/账户/ACL 探针已验证，但仍需在真实 Windows Server 上做集成验证；Windows Service 安装和 Windows 上的核心自更新尚未实现，当前需要前台运行。
 - 更新器完成签名校验、下载、自检、原子替换与回滚，但不会自行重启进程；需服务管理器或管理员重启后生效。
 - Windows 上的核心自更新替换尚未实现（返回 `UPDATE_FAILED`），Linux 原子替换与回滚已实现并通过单元测试。
 - `panel.jobs.enqueue` 支持立即执行和定时任务（5 段 cron、`@hourly/@daily/@weekly/@monthly/@yearly/@annually`、`@every <duration>`）；任务持久化并在重启后恢复。
 - 市场私有仓库 Token 目前只存在于客户端配置结构中，尚未接入加密凭据存储，因此不要依赖私有源；首版仅实现 GitHub 公网源，非 GitHub Provider 尚未实现。
 - 内置插件启用/禁用、安装/回滚、市场刷新/安装已实现；第三方无 UI 插件、后台事件插件可直接安装但不会出现在导航。
 - CSP 对插件 UI 采用 `sandbox allow-scripts` 与受限静态源；插件无法获得 Cookie/CSRF，所有业务调用经 Shell Bridge 和核心鉴权。
+- 插件 UI 的 CSP 仍为 `connect-src 'none'`；`filesystem.transfer`/`backup.transfer` 签发的流式 URL 需要后续通过 Shell Bridge 或顶层浏览器导航使用，当前后端已提供 `GET|PUT /api/v1/transfers/{token}` 接口。
 
 ## License
 

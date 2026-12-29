@@ -9,6 +9,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -25,13 +26,18 @@ import (
 // Context is the immutable security snapshot for one host call. It is created
 // by the core from the authenticated session and manifest, never by a plugin.
 type Context struct {
-	PluginID     string
-	PluginVer    string
-	UserID       string
-	Role         rbac.Role
-	RequestID    string
-	Capabilities map[string]bool // current user capabilities
-	ApprovedCaps map[string]bool // admin-approved capabilities for this plugin
+	PluginID  string
+	PluginVer string
+	// FileRootsPluginID identifies whose approved filesystem roots apply. It
+	// defaults to PluginID. Provider service calls set it to the consumer plugin
+	// that initiated the call so a service plugin cannot widen the consumer's
+	// path scope.
+	FileRootsPluginID string
+	UserID            string
+	Role              rbac.Role
+	RequestID         string
+	Capabilities      map[string]bool // current user capabilities
+	ApprovedCaps      map[string]bool // admin-approved capabilities for this plugin
 }
 
 type PluginOps interface {
@@ -56,6 +62,26 @@ type UpdateOps interface {
 	Apply(ctx context.Context, version string) (any, *errs.Error)
 }
 
+// ProviderRouter routes a provided capability operation to the active service
+// plugin that provides it. The caller plugin and its file-root scope are
+// passed through for audit and path authorization.
+type ProviderRouter interface {
+	InvokeProvider(ctx context.Context, capability, operation string, args map[string]any, callerPluginID, fileRootsPluginID, userID, role, requestID string) (any, *errs.Error)
+}
+
+// ServiceInvoker is implemented by core service primitives that are dispatched
+// directly from the broker (container.runtime and database.client).
+type ServiceInvoker interface {
+	Invoke(ctx context.Context, operation string, args map[string]any) (any, *errs.Error)
+}
+
+// FileStreamService is implemented by the core streaming filesystem primitives.
+// ServeHTTP serves signed transfer tokens outside panel session auth.
+type FileStreamService interface {
+	Invoke(ctx context.Context, capability, operation string, args map[string]any, ownerPlugin, ownerUser string) (any, *errs.Error)
+	ServeHTTP(w http.ResponseWriter, r *http.Request)
+}
+
 type Broker struct {
 	Adapter osadapter.Adapter
 	Store   *storage.Store
@@ -63,6 +89,16 @@ type Broker struct {
 	Plugins PluginOps
 	Market  MarketOps
 	Updates UpdateOps
+	// Providers routes provider-implemented capabilities to the active service
+	// plugin. Nil means no provider is available.
+	Providers ProviderRouter
+	// Containers and Databases are the core container.runtime and
+	// database.client primitives.
+	Containers ServiceInvoker
+	Databases  ServiceInvoker
+	// FileStream is the core filesystem.stream/archive/copy/hash/transfer
+	// service and the HTTP handler for signed transfer URLs.
+	FileStream FileStreamService
 	// FileRoots maps plugin id to approved filesystem roots. Empty means no
 	// filesystem capability for that plugin.
 	FileRoots           map[string][]string
@@ -95,7 +131,31 @@ func (b *Broker) Invoke(ctx context.Context, sc Context, capability, operation s
 	if !sc.Capabilities[capability] {
 		return nil, errs.New(errs.PermissionDenied, "当前用户没有该操作权限")
 	}
-	if b.Adapter == nil {
+	// Provider-implemented capabilities never touch the OS adapter directly;
+	// they are routed to the active provider plugin.
+	if rbac.IsProviderCapability(capability) {
+		return b.invokeProvider(ctx, sc, capability, operation, args)
+	}
+	// Core service primitives that do not need the OS adapter are dispatched
+	// before the generic adapter check below.
+	switch capability {
+	case "container.runtime":
+		if b.Containers == nil {
+			return nil, errs.New(errs.Unsupported, "容器运行时服务不可用")
+		}
+		return b.Containers.Invoke(ctx, operation, args)
+	case "database.client":
+		if b.Databases == nil {
+			return nil, errs.New(errs.Unsupported, "数据库客户端服务不可用")
+		}
+		return b.Databases.Invoke(ctx, operation, args)
+	case "filesystem.stream", "filesystem.archive", "filesystem.copy", "filesystem.hash", "filesystem.transfer":
+		if b.FileStream == nil {
+			return nil, errs.New(errs.Unsupported, "文件流服务不可用")
+		}
+		return b.FileStream.Invoke(ctx, capability, operation, args, sc.fileRootsPluginID(), sc.UserID)
+	}
+	if b.Adapter == nil && capabilityNeedsAdapter(capability) {
 		return nil, errs.New(errs.Unsupported, "没有可用的系统适配器")
 	}
 	switch capability {
@@ -145,6 +205,38 @@ func (b *Broker) Invoke(ctx context.Context, sc Context, capability, operation s
 			return nil, err
 		}
 		return map[string]any{"name": name, "action": action, "ok": true}, nil
+	case "system.account.read":
+		switch operation {
+		case "users":
+			return b.Adapter.Users(ctx)
+		case "groups":
+			return b.Adapter.Groups(ctx)
+		default:
+			return nil, errs.Invalid("未知账户读取操作")
+		}
+	case "system.account.write":
+		switch operation {
+		case "user_apply":
+			var change osadapter.UserChange
+			if derr := decodeArg(args, "change", &change); derr != nil {
+				return nil, derr
+			}
+			if aerr := b.Adapter.UserApply(ctx, change); aerr != nil {
+				return nil, aerr
+			}
+			return map[string]any{"ok": true}, nil
+		case "group_apply":
+			var change osadapter.GroupChange
+			if derr := decodeArg(args, "change", &change); derr != nil {
+				return nil, derr
+			}
+			if aerr := b.Adapter.GroupApply(ctx, change); aerr != nil {
+				return nil, aerr
+			}
+			return map[string]any{"ok": true}, nil
+		default:
+			return nil, errs.Invalid("未知账户变更操作")
+		}
 	case "system.network.read":
 		switch operation {
 		case "interfaces", "":
@@ -313,6 +405,73 @@ func (b *Broker) Invoke(ctx context.Context, sc Context, capability, operation s
 	}
 }
 
+// capabilityNeedsAdapter reports whether a capability is implemented through
+// the OS adapter. Jobs, market, plugin management and updater capabilities do
+// not require one.
+func capabilityNeedsAdapter(capability string) bool {
+	switch capability {
+	case "tasks.read", "tasks.cancel",
+		"market.read", "market.manage", "market.refresh",
+		"plugin.read", "plugin.install", "plugin.update",
+		"update.read", "update.apply":
+		return false
+	}
+	return true
+}
+
+// maxProviderDepth bounds provider-to-provider capability nesting.
+const maxProviderDepth = 8
+
+// providerStackKey carries the chain of provider capabilities currently being
+// invoked. Providers execute in the same process, so passing the stack through
+// the context lets the broker reject cycles and excessive nesting.
+type providerStackKey struct{}
+
+// invokeProvider routes a provided capability to the active provider plugin,
+// enforcing recursion protection.
+func (b *Broker) invokeProvider(ctx context.Context, sc Context, capability, operation string, args map[string]any) (any, *errs.Error) {
+	if b.Providers == nil {
+		return nil, errs.New(errs.Unsupported, "没有可用的提供者路由")
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	var stack []string
+	if prev, ok := ctx.Value(providerStackKey{}).([]string); ok {
+		stack = prev
+	}
+	for _, inStack := range stack {
+		if inStack == capability {
+			return nil, errs.New(errs.CapabilityDenied, "检测到提供者能力循环调用: "+capability)
+		}
+	}
+	if len(stack) >= maxProviderDepth {
+		return nil, errs.New(errs.CapabilityDenied, "提供者能力调用嵌套超过上限")
+	}
+	next := make([]string, 0, len(stack)+1)
+	next = append(next, stack...)
+	next = append(next, capability)
+	nextCtx := context.WithValue(ctx, providerStackKey{}, next)
+	return b.Providers.InvokeProvider(nextCtx, capability, operation, args,
+		sc.PluginID, sc.fileRootsPluginID(), sc.UserID, string(sc.Role), sc.RequestID)
+}
+
+// AuthorizeFilePath maps rawPath into the approved filesystem roots of
+// pluginID. It is the Authorizer passed to the streaming filesystem service.
+func (b *Broker) AuthorizeFilePath(pluginID, rawPath string, write bool) (string, *errs.Error) {
+	roots := b.FileRoots[pluginID]
+	if len(roots) == 0 {
+		return "", errs.New(errs.CapabilityDenied, "当前插件未获得文件系统根目录授权")
+	}
+	if rawPath == "" {
+		return "", errs.Invalid("path 不能为空")
+	}
+	if strings.IndexByte(rawPath, 0) >= 0 {
+		return "", errs.Invalid("path 无效")
+	}
+	return b.authorizePath(roots, rawPath, write)
+}
+
 // networkApply dispatches the transactional network operations. "apply" is
 // the default operation; confirm commits a pending operation and rollback
 // restores its snapshot.
@@ -454,7 +613,7 @@ func (b *Broker) tasksRead(ctx context.Context, operation string, args map[strin
 }
 
 func (b *Broker) filesystem(ctx context.Context, sc Context, capability, operation string, args map[string]any) (any, *errs.Error) {
-	roots := b.FileRoots[sc.PluginID]
+	roots := b.FileRoots[sc.fileRootsPluginID()]
 	if len(roots) == 0 {
 		return nil, errs.New(errs.CapabilityDenied, "当前插件未获得文件系统根目录授权")
 	}
@@ -617,6 +776,13 @@ func (b *Broker) filesystem(ctx context.Context, sc Context, capability, operati
 		}
 	}
 	return nil, errs.New(errs.Unsupported, "不支持的文件操作")
+}
+
+func (sc Context) fileRootsPluginID() string {
+	if sc.FileRootsPluginID != "" {
+		return sc.FileRootsPluginID
+	}
+	return sc.PluginID
 }
 
 // authorizePath cleans a path and verifies that it (and its symlink target)

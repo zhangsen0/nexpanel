@@ -33,8 +33,9 @@ a.SetFault("filesystem.write", nil) // clear
 
 Each profile supplies identity, capability matrix, synthetic metrics, disks,
 processes, services, interfaces, routes, firewall rules, scheduled tasks,
-package managers and installed packages. `SupportedProfiles` lists them.
-Geometry: Linux profiles use amd64; all profiles are deterministic.
+package managers and installed packages; local account state is synthesized
+per platform unless a profile supplies users/groups. `SupportedProfiles` lists
+them. Geometry: Linux profiles use amd64; all profiles are deterministic.
 
 ## Semantics
 
@@ -66,6 +67,12 @@ Geometry: Linux profiles use amd64; all profiles are deterministic.
   plans update addresses/MTU/gateway, firewall rules must validate before
   replacing state, scheduler tasks add/replace by ID, package install adds a
   synthetic installed package.
+* **Local accounts** — deterministic in-memory users and groups seeded per
+  platform (Linux `root`/`alice`, Windows `Administrator`/`alice`). `UserApply`
+  supports create/update/delete/set_password/add_group/remove_group/lock/unlock
+  and `GroupApply` supports create/delete/add_member/remove_member. Passwords
+  are validated but never stored in or returned with account data; `root`,
+  Windows built-in accounts/groups and privileged ID 0 are protected.
 * **Determinism** — default clock is fixed; no randomness, no wall-clock
   dependent values, stable ordering. Two adapters with the same profile and
   options produce equal results.

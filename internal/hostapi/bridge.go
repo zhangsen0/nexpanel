@@ -65,8 +65,10 @@ func (b *CoreBridge) Call(ctx context.Context, rc RequestContext, name string, a
 		}
 		start := time.Now()
 		res, e := b.Broker.Invoke(ctx, capability.Context{
-			PluginID: rc.PluginID, PluginVer: rc.PluginVer, UserID: rc.UserID,
-			Role: rbacRole(rc.Role), RequestID: rc.RequestID,
+			PluginID: rc.PluginID, PluginVer: rc.PluginVer,
+			FileRootsPluginID: rc.FileRootsPluginID,
+			UserID:            rc.UserID,
+			Role:              rbacRole(rc.Role), RequestID: rc.RequestID,
 			Capabilities: rc.Capabilities, ApprovedCaps: rc.ApprovedCaps,
 		}, capName, op, argMap)
 		if b.AuditHost != nil {

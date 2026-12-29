@@ -31,6 +31,10 @@ type (
 	ScheduledTask    = contract.ScheduledTask
 	PackageManager   = contract.PackageManager
 	PackageInfo      = contract.PackageInfo
+	UserInfo         = contract.UserInfo
+	GroupInfo        = contract.GroupInfo
+	UserChange       = contract.UserChange
+	GroupChange      = contract.GroupChange
 	NetworkPlan      = contract.NetworkPlan
 	FirewallRule     = contract.FirewallRule
 	FirewallRuleset  = contract.FirewallRuleset

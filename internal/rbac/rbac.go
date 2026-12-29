@@ -68,6 +68,31 @@ var Capabilities = []string{
 	"system.settings.read",
 	"system.settings.write",
 	"user.manage",
+	// Core service primitives used by official provider plugins.
+	"container.runtime",
+	"database.client",
+	"system.account.read",
+	"system.account.write",
+	"filesystem.stream",
+	"filesystem.archive",
+	"filesystem.copy",
+	"filesystem.hash",
+	"filesystem.transfer",
+	// Provider capabilities (implementations are service plugins).
+	"container.read",
+	"container.control",
+	"container.create",
+	"database.read",
+	"database.manage",
+	"system.user.read",
+	"system.user.write",
+	"system.group.read",
+	"system.group.write",
+	"backup.stream",
+	"backup.archive",
+	"backup.transfer",
+	"backup.copy",
+	"backup.hash",
 }
 
 var known = func() map[string]bool {
@@ -78,8 +103,50 @@ var known = func() map[string]bool {
 	return m
 }()
 
-// IsKnown reports whether a capability is implemented by the core.
+// ProviderCapabilities are Host API capabilities implemented by service
+// plugins rather than the core binary. Core still owns their permission names,
+// schema and approval checks.
+var ProviderCapabilities = []string{
+	"container.read",
+	"container.control",
+	"container.create",
+	"database.read",
+	"database.manage",
+	"system.user.read",
+	"system.user.write",
+	"system.group.read",
+	"system.group.write",
+	"backup.stream",
+	"backup.archive",
+	"backup.transfer",
+	"backup.copy",
+	"backup.hash",
+}
+
+var providerKnown = func() map[string]bool {
+	m := make(map[string]bool, len(ProviderCapabilities))
+	for _, c := range ProviderCapabilities {
+		m[c] = true
+	}
+	return m
+}()
+
+// IsKnown reports whether a capability is known to the core permission model
+// (implemented by the core or by a service provider plugin).
 func IsKnown(c string) bool { return known[c] }
+
+// IsProviderCapability reports whether a capability is implemented by a
+// provider plugin instead of the core.
+func IsProviderCapability(c string) bool { return providerKnown[c] }
+
+// ProviderSet returns a copy of the provider capability set.
+func ProviderSet() map[string]bool {
+	out := make(map[string]bool, len(providerKnown))
+	for k, v := range providerKnown {
+		out[k] = v
+	}
+	return out
+}
 
 // KnownSet returns a copy suitable for manifest validation.
 func KnownSet() map[string]bool {
@@ -97,6 +164,8 @@ var readOnlyCaps = []string{
 	"system.scheduler.read",
 	"package.query", "filesystem.list", "filesystem.stat", "filesystem.read", "tasks.read",
 	"filesystem.permissions.read", "filesystem.acl.read",
+	"container.read", "database.read", "system.user.read", "system.group.read",
+	"backup.hash",
 	"logs.read", "market.read", "plugin.read", "plugin.invoke", "update.read",
 	"system.settings.read",
 }
@@ -129,6 +198,7 @@ func operatorCaps() map[string]bool {
 	for _, c := range []string{
 		"filesystem.write", "filesystem.mkdir", "filesystem.delete", "filesystem.rename",
 		"system.process.signal", "system.service.control", "tasks.cancel",
+		"container.control",
 	} {
 		m[c] = true
 	}

@@ -12,7 +12,7 @@ binary and `.nxp` plugin packages.
 | `nexscript/` | Lexer, parser, compiler and static checks; compiles `.nxs` to `internal/plugin/nvm.Module` |
 | `nexscript-language-spec.md` | Language reference for the supported NexScript subset |
 | `host-api.schema.json` | Machine-readable Host API capabilities, operations, risk, platforms, permissions and examples |
-| `host_api.md` | Generated from the schema (`RenderHostAPIDoc`); do not edit by hand |
+| `host_api.md` | Generated from the schema (`RenderHostAPIDoc`); do not edit by hand. Provider capabilities are marked "Provided by: plugin" |
 | `templates/` | Seven embedded project scaffolds used by `nexpanel plugin init` |
 | `cli/` | Implementation of the `nexpanel` commands (used by `cmd/nexpanel` and `tools/nexpanelectl`) |
 | `schema.go` | Embedded schema loader and schema validation helpers |
@@ -91,11 +91,43 @@ Validates a directory or a `.nxp` package:
 * package size/count limits,
 * capability and Host API use are declared (source-level for project
   directories, module constants/`CALL_HOST` inspection for built packages),
+* `panel.core.invoke` calls name a literal capability and operation, except
+  that plugins with a non-empty manifest `provides` list may pass a dynamic
+  operation (the capability must still be literal and declared),
 * for directories with source, the existing `module.nvm` must match the
   current source (run `plugin build` after edits).
 
 Use `--builtin` only for `core.*` builtin plugins; the reserved namespace is
 rejected otherwise.
+
+### Service providers and provider capabilities
+
+Official service plugins export high-level capabilities (for example
+`container.read` or `backup.stream`) to other plugins. Their manifest declares
+`provides` entries with `{capability, version, entrypoint, operations}` and
+consumers declare `requires` entries with `{capability, version}`; each
+required capability must also be listed in `capabilities` for approval.
+`provides` is accepted only for capabilities marked `"provider": true` in
+`sdk/host-api.schema.json` (`sdk.HostAPISchema.ProviderCapabilityIDs()`);
+low-level core primitives such as `container.runtime`, `database.client`,
+`system.account.*` and `filesystem.*` are not provider-marked and remain
+ordinary Host API capabilities.
+
+The manifest's `operations` list is a required operation whitelist enforced by
+the provider router. At most one active provider may serve a capability;
+consumers cannot be enabled without a satisfying active provider, and a
+provider cannot be disabled while another plugin requires its capability.
+The user must hold the provided capability and the consumer plugin must be
+approved for it; the provider plugin's own Host API calls use the provider's
+approved capabilities as service authority, while the original user is
+retained for audit. See `docs/service-providers.md`.
+
+For the same reason, the SDK quality gate permits
+`panel.core.invoke("literal.capability", call.operation, call.args)` only for
+plugins whose manifest has a non-empty `provides` list. The capability must
+still be a literal known capability declared in `capabilities`; dynamic
+capabilities remain rejected, and ordinary plugins still require literal
+capability and operation strings.
 
 ### `plugin menu validate` / `plugin menu preview`
 

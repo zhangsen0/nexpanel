@@ -736,3 +736,211 @@ func TestPermissionStructLayouts(t *testing.T) {
 		t.Fatalf("EXPLICIT_ACCESS_W.Trustee offset = %d, want 16", got)
 	}
 }
+
+func TestAccountStructLayouts(t *testing.T) {
+	if got := int(unsafe.Sizeof(userInfo1{})); got != 56 {
+		t.Fatalf("USER_INFO_1 size = %d, want 56", got)
+	}
+	if got := int(unsafe.Offsetof(userInfo1{}.HomeDir)); got != 24 {
+		t.Fatalf("USER_INFO_1.HomeDir offset = %d, want 24", got)
+	}
+	if got := int(unsafe.Offsetof(userInfo1{}.Flags)); got != 40 {
+		t.Fatalf("USER_INFO_1.Flags offset = %d, want 40", got)
+	}
+	if got := int(unsafe.Sizeof(userInfo4{})); got != 192 {
+		t.Fatalf("USER_INFO_4 size = %d, want 192", got)
+	}
+	if got := int(unsafe.Offsetof(userInfo4{}.UserSID)); got != 152 {
+		t.Fatalf("USER_INFO_4.UserSID offset = %d, want 152", got)
+	}
+	if got := int(unsafe.Offsetof(userInfo4{}.PrimaryGroupID)); got != 160 {
+		t.Fatalf("USER_INFO_4.PrimaryGroupID offset = %d, want 160", got)
+	}
+	if got := int(unsafe.Sizeof(localGroupInfo0{})); got != 8 {
+		t.Fatalf("LOCALGROUP_INFO_0 size = %d, want 8", got)
+	}
+	if got := int(unsafe.Sizeof(localGroupInfo1{})); got != 16 {
+		t.Fatalf("LOCALGROUP_INFO_1 size = %d, want 16", got)
+	}
+	if got := int(unsafe.Sizeof(userInfo1002{})); got != 4 {
+		t.Fatalf("USER_INFO_1002 size = %d, want 4", got)
+	}
+	if got := int(unsafe.Sizeof(userInfo1003{})); got != 8 {
+		t.Fatalf("USER_INFO_1003 size = %d, want 8", got)
+	}
+	if got := int(unsafe.Sizeof(userInfo1004{})); got != 8 {
+		t.Fatalf("USER_INFO_1004 size = %d, want 8", got)
+	}
+}
+
+func TestSIDHelpers(t *testing.T) {
+	if rid, ok := sidLastRID("S-1-5-21-1-2-3-500"); !ok || rid != 500 {
+		t.Fatalf("sidLastRID = %d, %v", rid, ok)
+	}
+	if rid, ok := sidLastRID("S-1-5-32-544"); !ok || rid != 544 {
+		t.Fatalf("sidLastRID builtin = %d, %v", rid, ok)
+	}
+	if _, ok := sidLastRID("not-a-sid"); ok {
+		t.Fatal("invalid SID parsed")
+	}
+	if !sidIsBuiltinUser("S-1-5-21-1-2-3-500") || !sidIsBuiltinUser("S-1-5-18") {
+		t.Error("built-in users not detected")
+	}
+	if sidIsBuiltinUser("S-1-5-21-1-2-3-1001") || sidIsBuiltinUser("S-1-5-32-544") {
+		t.Error("ordinary user misclassified")
+	}
+	if !sidIsBuiltinGroup("S-1-5-32-544") || !sidIsBuiltinGroup("S-1-5-21-1-2-3-513") {
+		t.Error("built-in groups not detected")
+	}
+	if sidIsBuiltinGroup("S-1-5-21-1-2-3-1001") {
+		t.Error("ordinary group misclassified")
+	}
+	if !sidIsBuiltinAdministrator("S-1-5-21-1-2-3-500") || sidIsBuiltinAdministrator("S-1-5-21-1-2-3-501") {
+		t.Error("administrator detection failed")
+	}
+	// Synthetic SID: revision 1, 3 sub-authorities, authority 5, then 21, 1, 1001.
+	sid := []byte{1, 3, 0, 0, 0, 0, 0, 5}
+	for _, v := range []uint32{21, 1, 1001} {
+		var b [4]byte
+		binary.LittleEndian.PutUint32(b[:], v)
+		sid = append(sid, b[:]...)
+	}
+	changed, ok := replaceSIDLastSubAuthority(sid, 513)
+	if !ok || len(changed) != len(sid) || binary.LittleEndian.Uint32(changed[len(changed)-4:]) != 513 {
+		t.Fatalf("replaceSIDLastSubAuthority = %v, %v", changed, ok)
+	}
+	if binary.LittleEndian.Uint32(sid[len(sid)-4:]) != 1001 {
+		t.Fatal("replaceSIDLastSubAuthority mutated input")
+	}
+	if _, ok := replaceSIDLastSubAuthority([]byte{1, 0, 0, 0, 0, 0, 0, 5}, 513); ok {
+		t.Fatal("empty SID accepted")
+	}
+}
+
+func TestNormalizeUserChange(t *testing.T) {
+	okCases := []contract.UserChange{
+		{Action: "create", Username: "nexpanel-svc", Password: "Str0ng!Passw0rd", Home: `C:\Users\svc`, Groups: []string{"Users", "users", "Remote Desktop Users"}},
+		{Action: "update", Username: "nexpanel-svc", Home: `C:\Users\svc`},
+		{Action: "delete", Username: "nexpanel-svc"},
+		{Action: "set_password", Username: "nexpanel-svc", Password: "Str0ng!Passw0rd"},
+		{Action: "add_group", Username: "nexpanel-svc", Groups: []string{"Users"}},
+		{Action: "remove_group", Username: "nexpanel-svc", Groups: []string{"Users"}},
+		{Action: "lock", Username: "nexpanel-svc"},
+		{Action: "unlock", Username: "nexpanel-svc"},
+	}
+	for _, in := range okCases {
+		out, e := normalizeUserChange(in)
+		if e != nil {
+			t.Errorf("%s %s: %v", in.Action, in.Username, e)
+			continue
+		}
+		if out.Action != in.Action || out.Username != in.Username {
+			t.Errorf("normalized = %+v", out)
+		}
+		if in.Action == "create" && len(out.Groups) != 2 {
+			t.Errorf("groups not deduplicated: %v", out.Groups)
+		}
+	}
+	badCases := []contract.UserChange{
+		{Action: "", Username: "u"},
+		{Action: "explode", Username: "u"},
+		{Action: "create", Username: "", Password: "x"},
+		{Action: "create", Username: "bad/name", Password: "x"},
+		{Action: "create", Username: strings.Repeat("a", 21), Password: "x"},
+		{Action: "create", Username: "u", Password: ""},
+		{Action: "create", Username: "u", Password: "bad\npass"},
+		{Action: "create", Username: "u", Password: "x", UID: "1000"},
+		{Action: "create", Username: "u", Password: "x", GID: "1000"},
+		{Action: "create", Username: "u", Password: "x", System: true},
+		{Action: "create", Username: "u", Password: "x", Shell: "/bin/bash"},
+		{Action: "create", Username: "u", Password: "x", RemoveHome: true},
+		{Action: "create", Username: "u", Password: "x", Groups: []string{"bad/group"}},
+		{Action: "update", Username: "u"},
+		{Action: "update", Username: "u", Password: "x"},
+		{Action: "update", Username: "u", Groups: []string{"Users"}},
+		{Action: "update", Username: "u", UID: "1"},
+		{Action: "delete", Username: "u", Password: "x"},
+		{Action: "delete", Username: "u", RemoveHome: true},
+		{Action: "set_password", Username: "u"},
+		{Action: "set_password", Username: "u", Password: "x", Home: `C:\x`},
+		{Action: "add_group", Username: "u"},
+		{Action: "add_group", Username: "u", Groups: []string{"g"}, Password: "x"},
+		{Action: "lock", Username: "u", Groups: []string{"g"}},
+	}
+	for i, in := range badCases {
+		if _, e := normalizeUserChange(in); e == nil {
+			t.Errorf("bad user change %d accepted: %+v", i, in)
+		}
+	}
+	// Unsupported field semantics are reported as UNSUPPORTED, not silently dropped.
+	for _, in := range []contract.UserChange{
+		{Action: "create", Username: "u", Password: "x", Shell: "/bin/sh"},
+		{Action: "create", Username: "u", Password: "x", UID: "1000"},
+		{Action: "create", Username: "u", Password: "x", GID: "1000"},
+		{Action: "update", Username: "u", Home: `C:\x`, Groups: []string{"Users"}},
+	} {
+		if _, e := normalizeUserChange(in); e == nil || e.Code != errs.Unsupported {
+			t.Errorf("expected UNSUPPORTED for %+v, got %v", in, e)
+		}
+	}
+	// Password must never appear in validation errors.
+	_, e := normalizeUserChange(contract.UserChange{Action: "create", Username: "u", Password: "bad\nsecret-value"})
+	if e == nil || strings.Contains(e.Message, "secret-value") {
+		t.Fatalf("password leaked in error: %v", e)
+	}
+}
+
+func TestNormalizeGroupChange(t *testing.T) {
+	okCases := []contract.GroupChange{
+		{Action: "create", Name: "NexPanel Operators"},
+		{Action: "delete", Name: "NexPanel Operators"},
+		{Action: "delete", GID: "S-1-5-32-544"},
+		{Action: "add_member", Name: "NexPanel Operators", Member: "nexpanel-svc"},
+		{Action: "remove_member", Name: "NexPanel Operators", Member: "DOMAIN\\user"},
+		{Action: "add_member", GID: "S-1-5-32-544", Member: "S-1-5-21-1-2-3-1001"},
+	}
+	for _, in := range okCases {
+		if _, e := normalizeGroupChange(in); e != nil {
+			t.Errorf("%+v: %v", in, e)
+		}
+	}
+	badCases := []contract.GroupChange{
+		{Action: "", Name: "g"},
+		{Action: "add_group", Name: "g"},
+		{Action: "create"},
+		{Action: "create", Name: "bad/name"},
+		{Action: "create", Name: "g", GID: "S-1-5-32-544"},
+		{Action: "create", Name: "g", System: true},
+		{Action: "create", Name: "g", Member: "u"},
+		{Action: "delete"},
+		{Action: "delete", Name: "g", Member: "u"},
+		{Action: "add_member", Name: "g"},
+		{Action: "add_member", Name: "g", Member: "bad\"member"},
+		{Action: "remove_member", GID: "not-a-sid", Member: "u"},
+	}
+	for i, in := range badCases {
+		if _, e := normalizeGroupChange(in); e == nil {
+			t.Errorf("bad group change %d accepted: %+v", i, in)
+		}
+	}
+}
+
+func TestAccountStatusError(t *testing.T) {
+	if e := accountStatusError(contract.CapUserApply, 0); e != nil {
+		t.Fatalf("status 0 = %v", e)
+	}
+	cases := map[uint32]string{
+		5: errs.PermissionDenied, nerrUserNotFound: errs.NotFound, nerrGroupNotFound: errs.NotFound,
+		nerrUserExists: errs.Conflict, nerrGroupExists: errs.Conflict, 1378: errs.Conflict,
+		1377: errs.NotFound, 1325: errs.InvalidArgument, 2245: errs.InvalidArgument,
+	}
+	for status, want := range cases {
+		e := accountStatusError(contract.CapUserApply, status)
+		if e == nil || e.Code != want {
+			t.Errorf("status %d = %v, want %s", status, e, want)
+		}
+	}
+	if e := accountStatusError(contract.CapUserApply, 999); e == nil || e.Code != errs.OSOperationFailed {
+		t.Errorf("unknown status = %v", e)
+	}
+}

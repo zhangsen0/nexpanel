@@ -74,6 +74,37 @@ change the root; tests construct `linux.New` directly to use a temporary root.
     `UNSUPPORTED`. If a later apply step fails, the captured ACL is restored
     best-effort with the same fixed-argv commands and the original structured
     error is returned. Empty entries clear the extended ACL (`setfacl -b`).
+* **Accounts** — `Users` reads only `<root>/etc/passwd`, `<root>/etc/group`
+  and (when readable) `<root>/etc/shadow`; host NSS is never consulted.
+  Malformed lines are skipped, duplicate names keep the first entry, and
+  results are sorted by username/group name. `UserInfo` fills UID/GID/Home/
+  Shell, primary plus supplementary group names, `System` (UID < 1000),
+  and `Disabled` (shadow password starts with `!` or `*`). `GroupInfo` fills
+  GID, sorted unique members and `System` (GID < 1000). A missing passwd file
+  makes `Users`/`user.list` unavailable; a missing group file makes
+  `Groups`/`group.list` unavailable. `Users` tolerates a missing group file
+  (returning no group names) and an unreadable shadow file (leaving
+  `Disabled` false). `UserApply` supports `create`, `update`, `delete`,
+  `set_password`, `add_group`, `remove_group`, `lock` and `unlock`;
+  `GroupApply` supports `create`, `delete`, `add_member` and `remove_member`.
+  Mutations use fixed-argv `useradd`, `usermod`, `userdel`, `chpasswd`,
+  `gpasswd`, `groupadd` and `groupdel`. User creation uses
+  `useradd -m|-M [-d home] [-s shell] [-u uid] [-g gid] [-G groups] [-r] user`
+  (`-M` and `-r` for `System`); updates use `usermod -u/-g/-d/-s/-G`; delete
+  uses `userdel [-r]`; `set_password` and optional create passwords are sent
+  to `chpasswd` on stdin as `user:password\n` and never appear in argv,
+  errors or logs; `add_group` uses `usermod -aG a,b user`; `remove_group`
+  issues `gpasswd -d user group` per group; lock/unlock use `usermod -L/-U`;
+  group create uses `groupadd [-g gid] [-r] name`, delete `groupdel name`,
+  member operations `gpasswd -a|-d member group`. Passwords reject control
+  characters and lengths over 1024 bytes; usernames/group names reject
+  whitespace, shell metacharacters and leading `-`; UID/GID must be decimal
+  (1..4294967294); home/shell must be absolute paths. Protected `root`/UID 0
+  accounts, group `root`/GID 0 and member `root` are refused with
+  `PERMISSION_DENIED`. Existing-account conflicts, missing targets and
+  missing tools are reported as `CONFLICT`, `NOT_FOUND` and `UNSUPPORTED`
+  when the corresponding Root account files are present; tool failures are
+  `OS_OPERATION_FAILED` with the exit code and never raw output.
 * **Processes** — `/proc/[0-9]/*` parsed for pid/ppid/name/state/rss/cmdline/
   user/start time; lifetime-average CPU percent; filter and limit; signals
   limited to `TERM, KILL, HUP, INT, USR1, USR2` with validation. Missing PIDs
@@ -157,6 +188,10 @@ carries a human-readable reason. `filesystem.permissions.read` and
 `filesystem.acl.read` and `filesystem.acl.write` are reported supported only
 when `getfacl` and `setfacl` (respectively) are detected, with
 `getfacl binary not found` / `setfacl binary not found` reasons otherwise.
+`user.list` / `group.list` require `<root>/etc/passwd` / `<root>/etc/group`;
+`user.apply` requires `useradd`, `usermod`, `userdel`, `chpasswd` and
+`gpasswd`; `group.apply` requires `groupadd`, `groupdel` and `gpasswd`.
+Missing tools are listed in the capability reason.
 
 ## Command execution rules
 
@@ -168,9 +203,11 @@ and 256 KiB output bounds per stream. Non-zero exits become
 `OS_OPERATION_FAILED` with `native_code` set to the exit code; timeouts become
 retryable `TASK_TIMEOUT`; cancellation becomes `TASK_CANCELLED`. Raw output is
 only parsed by callers and never placed in error messages. All mutating tools
-(`ip`, `iptables`, `nft`, package managers) are invoked with explicit argv;
-the only generated file passed to a tool is the mode-0600 temporary nft script
-(`nft -f <path>`), which contains only validated rule text.
+(`ip`, `iptables`, `nft`, package managers and shadow-utils account tools) are
+invoked with explicit argv; the only generated file passed to a tool is the
+mode-0600 temporary nft script (`nft -f <path>`), which contains only
+validated rule text. Account passwords are sent only through command stdin
+(`runCommandWithStdin`) to `chpasswd`, never in argv or environment.
 
 Input validation: service names use `^[A-Za-z0-9][A-Za-z0-9@._:+-]{0,127}$`,
 package names use `^[A-Za-z0-9][A-Za-z0-9+_.:@-]{0,127}$`, interface names use
@@ -208,6 +245,20 @@ metacharacters.
   a default ACL is not preserved; rollback is best-effort and only possible
   when `getfacl` is available. ACL writes and permission updates are not
   atomic against concurrent changes.
+* Account listing is file-based only and does not consult NSS/LDAP/systemd
+  userdb. Group membership names come from `<root>/etc/group`; if that file
+  is absent users are still listed without group names. Shadow lock state is
+  only available when `<root>/etc/shadow` is readable.
+* Account mutations rely on shadow-utils being installed and on the Root
+  account files being the authoritative view. Existence/conflict checks are
+  skipped when those files are absent under Root (so tests and non-standard
+  roots can still drive fake tools). Multi-step operations are not atomic:
+  a create with a password can leave the user created if `chpasswd` fails,
+  and removing several groups stops at the first failure. User creation
+  uses `-m` for regular accounts and `-M` for system accounts; an explicit
+  `Home`/`Shell` is only passed through, not validated against the host.
+  `update` also accepts `Groups` as `usermod -G`, replacing supplementary
+  groups.
 * Firewall status, package queries and service calls depend on installed tools
   and privileges; failures are surfaced as structured errors.
 * Enabled state for systemd services is not queried (avoids a second command
@@ -219,7 +270,8 @@ metacharacters.
 
 ## Tests
 
-`linux_test.go`, `linux_mutation_test.go` and `permissions_test.go`
+`linux_test.go`, `linux_mutation_test.go`, `permissions_test.go` and
+`accounts_test.go`
 (`//go:build linux`) cover
 identity/capabilities, fake-tool detection, tool allowlisting and argv,
 timeouts, cancellation, command output bounds, environment whitelist, metrics,
@@ -227,7 +279,11 @@ disks, process listing/validation, filesystem confinement and symlink escapes,
 cron parsing, firewall parsing, permission mode/owner/group round-trips,
 invalid modes and accounts, Lstat symlink behavior, ACL capability detection,
 getfacl parsing, fixed-argv getfacl/setfacl ordering, ACL validation, ACL
-rollback on failure, and all mutation paths. Network and firewall
+rollback on failure, account file parsing/ordering/malformed lines, missing
+account files and shadow handling, account capability detection, all user and
+group actions with exact fake-tool argv/stdin/env, protected root/ID 0
+guards, validation matrices, conflicts/not-found, missing tools and failure
+mapping, and all mutation paths. Network and firewall
 tests use fake `ip`/`iptables`/`nft` scripts in temporary `ToolDirs` plus a
 temporary `Root`; they never touch host networking, firewall or cron. Package
 install tests use fake manager scripts with the gate on and off. Failure paths

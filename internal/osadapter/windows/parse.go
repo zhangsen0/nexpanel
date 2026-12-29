@@ -1400,3 +1400,508 @@ const (
 	aceTypeAllowed     = 0
 	aceTypeDenied      = 1
 )
+
+// ---------------------------------------------------------------------------
+// Local account and group helpers
+// ---------------------------------------------------------------------------
+
+const (
+	maxWindowsUsernameRunes  = 20
+	maxWindowsGroupNameBytes = 256
+	maxWindowsPasswordRunes  = 256
+	maxWindowsHomeBytes      = 1024
+	maxUserGroupNames        = 128
+
+	ufScript         uint32 = 0x0001
+	ufAccountDisable uint32 = 0x0002
+	ufNormalAccount  uint32 = 0x0200
+
+	builtinAdministratorsSID = "S-1-5-32-544"
+	builtinSystemSID         = "S-1-5-18"
+
+	nerrGroupNotFound     uint32 = 2220
+	nerrUserNotFound      uint32 = 2221
+	nerrGroupExists       uint32 = 2223
+	nerrUserExists        uint32 = 2224
+	nerrPasswordTooShort  uint32 = 2245
+	nerrPasswordTooRecent uint32 = 2246
+
+	errNoSuchAlias      uint32 = 1376
+	errMemberNotInAlias uint32 = 1377
+	errMemberInAlias    uint32 = 1378
+	errAliasExists      uint32 = 1375
+	errNoSuchMember     uint32 = 1387
+	errPasswordRestrict uint32 = 1325
+)
+
+var sidStringPattern = regexp.MustCompile(`^[Ss]-[0-9A-Za-z-]{1,183}$`)
+
+func validateWindowsUsername(name string) *errs.Error {
+	if name == "" {
+		return invalidArg("username is required")
+	}
+	if name != strings.TrimSpace(name) {
+		return invalidArg("username must not have surrounding whitespace")
+	}
+	if utf8.RuneCountInString(name) > maxWindowsUsernameRunes {
+		return invalidArg("username exceeds the 20 character Windows account name limit")
+	}
+	if err := validateNoControl(name, "username"); err != nil {
+		return err
+	}
+	if strings.ContainsAny(name, "\"/\\[]:;|=,+*?<>@") {
+		return invalidArg("username contains characters that are not allowed in a Windows account name")
+	}
+	if strings.HasSuffix(name, ".") || strings.Trim(name, ". ") == "" {
+		return invalidArg("invalid username")
+	}
+	return nil
+}
+
+func validateWindowsGroupName(name string) *errs.Error {
+	if name == "" {
+		return invalidArg("group name is required")
+	}
+	if name != strings.TrimSpace(name) {
+		return invalidArg("group name must not have surrounding whitespace")
+	}
+	if len(name) > maxWindowsGroupNameBytes {
+		return invalidArg("group name is too long")
+	}
+	if err := validateNoControl(name, "group name"); err != nil {
+		return err
+	}
+	if strings.ContainsAny(name, "\"/\\[]:;|=,+*?<>@") {
+		return invalidArg("group name contains characters that are not allowed in a Windows local group name")
+	}
+	if strings.HasSuffix(name, ".") || strings.Trim(name, ". ") == "" {
+		return invalidArg("invalid group name")
+	}
+	return nil
+}
+
+// validateWindowsPassword rejects empty/control-containing passwords without
+// ever including the password in the returned error.
+func validateWindowsPassword(password string) *errs.Error {
+	if password == "" {
+		return invalidArg("password is required")
+	}
+	if !utf8.ValidString(password) {
+		return invalidArg("password is not valid UTF-8")
+	}
+	if utf8.RuneCountInString(password) > maxWindowsPasswordRunes {
+		return invalidArg("password is too long")
+	}
+	for _, r := range password {
+		if r == 0 || unicode.IsControl(r) {
+			return invalidArg("password must not contain control characters")
+		}
+	}
+	return nil
+}
+
+func validateWindowsHome(home string) *errs.Error {
+	if home == "" {
+		return nil
+	}
+	if home != strings.TrimSpace(home) {
+		return invalidArg("home path must not have surrounding whitespace")
+	}
+	if len(home) > maxWindowsHomeBytes {
+		return invalidArg("home path is too long")
+	}
+	return validateNoControl(home, "home path")
+}
+
+func validateSIDString(gid string) *errs.Error {
+	if !sidStringPattern.MatchString(gid) {
+		return invalidArg("invalid SID")
+	}
+	return nil
+}
+
+func normalizeGroupNameList(groups []string, required bool) ([]string, *errs.Error) {
+	if len(groups) > maxUserGroupNames {
+		return nil, invalidArg(fmt.Sprintf("too many groups (maximum %d)", maxUserGroupNames))
+	}
+	out := make([]string, 0, len(groups))
+	seen := map[string]bool{}
+	for _, raw := range groups {
+		name := strings.TrimSpace(raw)
+		if e := validateWindowsGroupName(name); e != nil {
+			return nil, e
+		}
+		key := strings.ToLower(name)
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		out = append(out, name)
+	}
+	if required && len(out) == 0 {
+		return nil, invalidArg("at least one group is required")
+	}
+	return out, nil
+}
+
+var userChangeActions = map[string]bool{
+	"create": true, "update": true, "delete": true, "set_password": true,
+	"add_group": true, "remove_group": true, "lock": true, "unlock": true,
+}
+
+var groupChangeActions = map[string]bool{
+	"create": true, "delete": true, "add_member": true, "remove_member": true,
+}
+
+// normalizeUserChange validates a UserChange before any Win32 account API is
+// called. Password material is never included in an error message.
+func normalizeUserChange(change contract.UserChange) (contract.UserChange, *errs.Error) {
+	out := contract.UserChange{}
+	action := strings.ToLower(strings.TrimSpace(change.Action))
+	if !userChangeActions[action] {
+		return out, invalidArg("user action must be one of create, update, delete, set_password, add_group, remove_group, lock, unlock")
+	}
+	out.Action = action
+	username := strings.TrimSpace(change.Username)
+	if e := validateWindowsUsername(username); e != nil {
+		return out, e
+	}
+	out.Username = username
+
+	if strings.TrimSpace(change.Shell) != "" {
+		return out, contract.Unsupported(platformName, contract.CapUserApply,
+			"Windows local accounts do not have a login shell field; shell cannot be set")
+	}
+	if change.RemoveHome {
+		return out, contract.Unsupported(platformName, contract.CapUserApply,
+			"removing a user's home directory is not supported; use filesystem.delete")
+	}
+	home := strings.TrimSpace(change.Home)
+	if e := validateWindowsHome(home); e != nil {
+		return out, e
+	}
+	uid := strings.TrimSpace(change.UID)
+	gid := strings.TrimSpace(change.GID)
+	password := change.Password
+
+	switch action {
+	case "create":
+		if uid != "" {
+			return out, contract.Unsupported(platformName, contract.CapUserApply,
+				"Windows assigns account SIDs automatically; uid cannot be set")
+		}
+		if gid != "" {
+			return out, contract.Unsupported(platformName, contract.CapUserApply,
+				"Windows local accounts do not have a settable primary group; use groups on create or add_group later")
+		}
+		if change.System {
+			return out, contract.Unsupported(platformName, contract.CapUserApply,
+				"creating built-in/system accounts is not supported")
+		}
+		if e := validateWindowsPassword(password); e != nil {
+			return out, e
+		}
+		groups, e := normalizeGroupNameList(change.Groups, false)
+		if e != nil {
+			return out, e
+		}
+		out.Password = password
+		out.Home = home
+		out.Groups = groups
+	case "update":
+		if uid != "" {
+			return out, contract.Unsupported(platformName, contract.CapUserApply,
+				"Windows account SIDs are immutable; uid cannot be set")
+		}
+		if gid != "" {
+			return out, contract.Unsupported(platformName, contract.CapUserApply,
+				"primary group assignment is not supported; use add_group/remove_group")
+		}
+		if len(change.Groups) > 0 {
+			return out, contract.Unsupported(platformName, contract.CapUserApply,
+				"use add_group/remove_group to change group membership")
+		}
+		if password != "" {
+			return out, invalidArg("password is only accepted by create and set_password")
+		}
+		if home == "" {
+			return out, invalidArg("update requires a home path")
+		}
+		out.Home = home
+	case "delete":
+		if password != "" || home != "" || len(change.Groups) > 0 || uid != "" || gid != "" {
+			return out, invalidArg("delete accepts only a username")
+		}
+	case "set_password":
+		if password == "" {
+			return out, invalidArg("password is required for set_password")
+		}
+		if e := validateWindowsPassword(password); e != nil {
+			return out, e
+		}
+		if home != "" || len(change.Groups) > 0 || uid != "" || gid != "" {
+			return out, invalidArg("set_password accepts only a username and password")
+		}
+		out.Password = password
+	case "add_group", "remove_group":
+		if password != "" || home != "" || uid != "" || gid != "" {
+			return out, invalidArg(action + " accepts only a username and groups")
+		}
+		groups, e := normalizeGroupNameList(change.Groups, true)
+		if e != nil {
+			return out, e
+		}
+		out.Groups = groups
+	case "lock", "unlock":
+		if password != "" || home != "" || len(change.Groups) > 0 || uid != "" || gid != "" {
+			return out, invalidArg(action + " accepts only a username")
+		}
+	}
+	return out, nil
+}
+
+// normalizeGroupChange validates a GroupChange before any Win32 group API is
+// called.
+func normalizeGroupChange(change contract.GroupChange) (contract.GroupChange, *errs.Error) {
+	out := contract.GroupChange{}
+	action := strings.ToLower(strings.TrimSpace(change.Action))
+	if !groupChangeActions[action] {
+		return out, invalidArg("group action must be one of create, delete, add_member, remove_member")
+	}
+	out.Action = action
+	name := strings.TrimSpace(change.Name)
+	gid := strings.TrimSpace(change.GID)
+	member := strings.TrimSpace(change.Member)
+
+	if action == "create" {
+		if gid != "" {
+			return out, contract.Unsupported(platformName, contract.CapGroupApply,
+				"Windows assigns group SIDs automatically; gid cannot be set")
+		}
+		if change.System {
+			return out, contract.Unsupported(platformName, contract.CapGroupApply,
+				"creating built-in/system groups is not supported")
+		}
+		if e := validateWindowsGroupName(name); e != nil {
+			return out, e
+		}
+		if member != "" {
+			return out, invalidArg("create accepts only a group name")
+		}
+		out.Name = name
+		return out, nil
+	}
+	if name == "" && gid == "" {
+		return out, invalidArg("group name or gid is required")
+	}
+	if name != "" {
+		if e := validateWindowsGroupName(name); e != nil {
+			return out, e
+		}
+	}
+	if gid != "" {
+		if e := validateSIDString(gid); e != nil {
+			return out, e
+		}
+	}
+	if action == "delete" {
+		if member != "" {
+			return out, invalidArg("delete accepts only a group name or gid")
+		}
+	} else {
+		if member == "" {
+			return out, invalidArg("member is required")
+		}
+		if e := validatePrincipal(member); e != nil {
+			return out, e
+		}
+		out.Member = member
+	}
+	out.Name = name
+	out.GID = gid
+	return out, nil
+}
+
+func sidLastRID(sid string) (uint32, bool) {
+	i := strings.LastIndexByte(sid, '-')
+	if i < 0 || i+1 >= len(sid) {
+		return 0, false
+	}
+	v, err := strconv.ParseUint(sid[i+1:], 10, 32)
+	if err != nil {
+		return 0, false
+	}
+	return uint32(v), true
+}
+
+// sidIsBuiltinUser reports whether a SID belongs to a built-in local user
+// account (Administrator/Guest/DefaultAccount/WDAGUtilityAccount/krbtgt) or a
+// well-known system identity. It is a safety heuristic, not an authorization
+// decision.
+func sidIsBuiltinUser(sid string) bool {
+	switch sid {
+	case builtinSystemSID, "S-1-5-19", "S-1-5-20":
+		return true
+	}
+	if !strings.HasPrefix(sid, "S-1-5-21-") {
+		return false
+	}
+	rid, ok := sidLastRID(sid)
+	return ok && rid >= 500 && rid <= 504
+}
+
+// sidIsBuiltinGroup reports whether a SID is a built-in/system local group.
+func sidIsBuiltinGroup(sid string) bool {
+	if strings.HasPrefix(sid, "S-1-5-32-") {
+		return true
+	}
+	if strings.HasPrefix(sid, "S-1-5-21-") {
+		if rid, ok := sidLastRID(sid); ok && rid < 1000 {
+			return true
+		}
+	}
+	return sid == builtinSystemSID
+}
+
+func sidIsBuiltinAdministrator(sid string) bool {
+	if sid == builtinSystemSID {
+		return true
+	}
+	if !strings.HasPrefix(sid, "S-1-5-21-") {
+		return false
+	}
+	rid, ok := sidLastRID(sid)
+	return ok && rid == 500
+}
+
+// replaceSIDLastSubAuthority returns a copy of a binary SID with its last
+// sub-authority replaced by rid. It is used to derive a primary-group SID
+// from a user SID and USER_INFO_4.primary_group_id.
+func replaceSIDLastSubAuthority(sid []byte, rid uint32) ([]byte, bool) {
+	if len(sid) < 8 {
+		return nil, false
+	}
+	count := int(sid[1])
+	if count <= 0 || len(sid) < 8+count*4 {
+		return nil, false
+	}
+	out := append([]byte(nil), sid...)
+	off := 8 + (count-1)*4
+	binary.LittleEndian.PutUint32(out[off:off+4], rid)
+	return out, true
+}
+
+// accountStatusError converts a NetAPI32 status code into a stable adapter
+// error. It never includes OS-provided message text.
+func accountStatusError(capability string, status uint32) *errs.Error {
+	if status == 0 {
+		return nil
+	}
+	switch status {
+	case 5:
+		e := errs.New(errs.PermissionDenied, "permission denied")
+		e.Platform = platformName
+		return e
+	case nerrUserNotFound, nerrGroupNotFound, errNoSuchAlias, errNoSuchMember, 1317:
+		e := errs.New(errs.NotFound, "account or group not found")
+		e.Platform = platformName
+		return e
+	case errMemberNotInAlias:
+		e := errs.New(errs.NotFound, "member is not in the group")
+		e.Platform = platformName
+		return e
+	case nerrUserExists, nerrGroupExists, errAliasExists:
+		e := errs.New(errs.Conflict, "account or group already exists")
+		e.Platform = platformName
+		return e
+	case errMemberInAlias:
+		e := errs.New(errs.Conflict, "member is already in the group")
+		e.Platform = platformName
+		return e
+	case 87, 123, 1337, 1388:
+		e := errs.New(errs.InvalidArgument, "invalid account name, SID, or parameter")
+		e.Platform = platformName
+		return e
+	case errPasswordRestrict, nerrPasswordTooShort, nerrPasswordTooRecent:
+		e := errs.New(errs.InvalidArgument, "password does not meet the local password policy")
+		e.Platform = platformName
+		return e
+	}
+	return contract.Failed(platformName, capability, int(status))
+}
+
+// NetAPI32 structure mirrors (64-bit ABI, verified by host layout tests).
+// USER_INFO_1 is used by NetUserEnum level 1 and NetUserAdd level 1.
+type userInfo1 struct {
+	Name        *uint16
+	Password    *uint16
+	PasswordAge uint32
+	Priv        uint32
+	HomeDir     *uint16
+	Comment     *uint16
+	Flags       uint32
+	ScriptPath  *uint16
+}
+
+// userInfo4 mirrors USER_INFO_4. Only PrimaryGroupID is read; pointer fields
+// are represented as uintptr because they are never dereferenced here.
+type userInfo4 struct {
+	Name            uintptr
+	Password        uintptr
+	PasswordAge     uint32
+	Priv            uint32
+	HomeDir         uintptr
+	Comment         uintptr
+	Flags           uint32
+	_               uint32
+	ScriptPath      uintptr
+	AuthFlags       uint32
+	_               uint32
+	FullName        uintptr
+	UsrComment      uintptr
+	Parms           uintptr
+	Workstations    uintptr
+	LastLogon       uint32
+	LastLogoff      uint32
+	AcctExpires     uint32
+	MaxStorage      uint32
+	UnitsPerWeek    uint32
+	_               uint32
+	LogonHours      uintptr
+	BadPwCount      uint32
+	NumLogons       uint32
+	LogonServer     uintptr
+	CountryCode     uint32
+	CodePage        uint32
+	UserSID         uintptr
+	PrimaryGroupID  uint32
+	_               uint32
+	Profile         uintptr
+	HomeDirDrive    uintptr
+	PasswordExpired uint32
+	_               uint32
+}
+
+type localGroupInfo0 struct {
+	Name *uint16
+}
+
+type localGroupInfo1 struct {
+	Name    *uint16
+	Comment *uint16
+}
+
+// userInfo1002 / userInfo1003 / userInfo1004 are the fixed single-field
+// buffers used with NetUserSetInfo levels 1002 (flags), 1003 (password) and
+// 1004 (home directory).
+type userInfo1002 struct {
+	Flags uint32
+}
+
+type userInfo1003 struct {
+	Password *uint16
+}
+
+type userInfo1004 struct {
+	HomeDir *uint16
+}

@@ -173,6 +173,53 @@ type PackageInfo struct {
 	Manager string `json:"manager"`
 }
 
+// UserInfo is a local OS account exposed by the account primitive. IDs are
+// strings so Windows SIDs and numeric POSIX IDs share the same shape.
+type UserInfo struct {
+	Username string   `json:"username"`
+	UID      string   `json:"uid,omitempty"`
+	GID      string   `json:"gid,omitempty"`
+	Home     string   `json:"home,omitempty"`
+	Shell    string   `json:"shell,omitempty"`
+	Groups   []string `json:"groups,omitempty"`
+	System   bool     `json:"system,omitempty"`
+	Disabled bool     `json:"disabled,omitempty"`
+}
+
+// GroupInfo is a local OS group. Members are account names when available.
+type GroupInfo struct {
+	Name    string   `json:"name"`
+	GID     string   `json:"gid,omitempty"`
+	Members []string `json:"members,omitempty"`
+	System  bool     `json:"system,omitempty"`
+}
+
+// UserChange is a structured local account mutation. Action is one of:
+// create, update, delete, set_password, add_group, remove_group, lock, unlock.
+// Password is only used by create/set_password and must never be logged.
+type UserChange struct {
+	Action     string   `json:"action"`
+	Username   string   `json:"username"`
+	UID        string   `json:"uid,omitempty"`
+	GID        string   `json:"gid,omitempty"`
+	Home       string   `json:"home,omitempty"`
+	Shell      string   `json:"shell,omitempty"`
+	Groups     []string `json:"groups,omitempty"`
+	Password   string   `json:"password,omitempty"`
+	RemoveHome bool     `json:"remove_home,omitempty"`
+	System     bool     `json:"system,omitempty"`
+}
+
+// GroupChange is a structured local group mutation. Action is one of:
+// create, delete, add_member, remove_member.
+type GroupChange struct {
+	Action string `json:"action"`
+	Name   string `json:"name"`
+	GID    string `json:"gid,omitempty"`
+	Member string `json:"member,omitempty"`
+	System bool   `json:"system,omitempty"`
+}
+
 // NetworkPlan is a structured network change. Adapters that cannot apply a
 // plan safely report UNSUPPORTED instead of shelling out arbitrary text.
 type NetworkPlan struct {
@@ -240,6 +287,11 @@ type Adapter interface {
 	PackageManagers(ctx context.Context) ([]PackageManager, *errs.Error)
 	PackageQuery(ctx context.Context, name string) (PackageInfo, *errs.Error)
 	PackageInstall(ctx context.Context, name string) (string, *errs.Error)
+
+	Users(ctx context.Context) ([]UserInfo, *errs.Error)
+	Groups(ctx context.Context) ([]GroupInfo, *errs.Error)
+	UserApply(ctx context.Context, change UserChange) *errs.Error
+	GroupApply(ctx context.Context, change GroupChange) *errs.Error
 }
 
 // Unsupported builds the canonical error. It must never pretend success.
