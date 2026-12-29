@@ -251,6 +251,14 @@ plugins only need plugin code and capability declarations:
   Windows uses Win32 security APIs with allow/deny/inherited ACEs. Permission
   and ACL writes are high-risk capabilities requiring confirmation.
 
+On the 62 test VM the final Linux adapter test binary passed, and a temporary
+file probe changed mode 0600 -> 0640, added a named `u:root` ACL entry, read
+it back, and cleared it successfully. The deployed service reports 35 supported
+capabilities (including `network.apply`, `firewall.apply`, `scheduler.apply`,
+and all four file permission/ACL capabilities) and 9 unsupported capabilities;
+the remaining unsupported entries are expected platform/tool/optional gates
+such as package installation disabled by config.
+
 Validation on the development host: `go test ./...`, `go vet ./...`,
 `scripts/check-stdlib-only.sh`, Linux arm64 cross-build and Windows amd64
 cross-build all pass.
