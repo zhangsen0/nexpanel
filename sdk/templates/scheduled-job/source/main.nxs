@@ -11,6 +11,10 @@ export fn schedule_job(args: map) -> Result {
     return {"job_id": id};
 }
 
+export fn run_scheduled(args: map) -> Result {
+    return {"ok": true, "args": args};
+}
+
 export fn cancel_job(args: map) -> Result {
     return panel.core.invoke("tasks.cancel", "cancel", {"id": args.id});
 }

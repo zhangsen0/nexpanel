@@ -10,14 +10,14 @@ import (
 	"github.com/zhangsen0/nexpanel/internal/osadapter/contract"
 )
 
-func TestWindowsSkeleton(t *testing.T) {
+func TestWindowsAdapterIdentityAndCapabilities(t *testing.T) {
 	a := New(Options{})
 	if a == nil {
 		t.Fatal("New returned nil")
 	}
 	ctx := context.Background()
 	id, e := a.Identity(ctx)
-	if e != nil || id.OS != "windows" {
+	if e != nil || id.OS != "windows" || id.Arch == "" {
 		t.Fatalf("identity = %+v, %v", id, e)
 	}
 	rep, e := a.Capabilities(ctx)
@@ -25,17 +25,53 @@ func TestWindowsSkeleton(t *testing.T) {
 		t.Fatal(e)
 	}
 	for _, key := range contract.AllCapabilityKeys() {
-		if _, ok := rep.Capabilities[key]; !ok {
+		cap, ok := rep.Capabilities[key]
+		if !ok {
 			t.Errorf("missing capability %q", key)
+			continue
+		}
+		if !cap.Supported && cap.Reason == "" {
+			t.Errorf("unsupported capability %q has no reason", key)
 		}
 	}
 	if !rep.Capabilities[contract.CapFilesystemRead].Supported {
 		t.Error("filesystem.read should be supported")
 	}
-	if rep.Capabilities[contract.CapProcessList].Supported {
-		t.Error("process.list should be unsupported")
+	if !rep.Capabilities[contract.CapProcessList].Supported {
+		t.Error("process.list should be supported")
 	}
-	if _, e := a.Metrics(ctx); e == nil || e.Code != errs.Unsupported {
-		t.Fatalf("metrics = %v", e)
+	if !rep.Capabilities[contract.CapServiceList].Supported {
+		t.Error("service.list should be supported")
+	}
+}
+
+func TestWindowsProcessSignalValidation(t *testing.T) {
+	a := New(Options{})
+	ctx := context.Background()
+	if e := a.ProcessSignal(ctx, 0, "TERM"); e == nil || e.Code != errs.InvalidArgument {
+		t.Fatalf("pid 0 = %v", e)
+	}
+	if e := a.ProcessSignal(ctx, 123456, "HUP"); e == nil || e.Code != errs.Unsupported {
+		t.Fatalf("unsupported signal = %v", e)
+	}
+	if e := a.ProcessSignal(ctx, 4, "KILL"); e == nil || e.Code != errs.PermissionDenied {
+		t.Fatalf("protected pid = %v", e)
+	}
+}
+
+func TestWindowsApplyValidation(t *testing.T) {
+	a := New(Options{})
+	ctx := context.Background()
+	if _, e := a.NetworkApply(ctx, contract.NetworkPlan{}); e == nil || e.Code != errs.InvalidArgument {
+		t.Fatalf("empty network plan = %v", e)
+	}
+	if _, e := a.FirewallApply(ctx, contract.FirewallRuleset{Rules: []contract.FirewallRule{{Action: "nope", Protocol: "tcp"}}}); e == nil || e.Code != errs.InvalidArgument {
+		t.Fatalf("invalid firewall rule = %v", e)
+	}
+	if _, e := a.PackageQuery(ctx, "bad name/with/slash"); e == nil || e.Code != errs.InvalidArgument {
+		t.Fatalf("invalid package name = %v", e)
+	}
+	if e := a.SchedulerApply(ctx, contract.ScheduledTask{}); e == nil || e.Code != errs.InvalidArgument {
+		t.Fatalf("empty task = %v", e)
 	}
 }

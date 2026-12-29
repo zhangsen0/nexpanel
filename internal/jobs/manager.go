@@ -116,6 +116,16 @@ func NewManager(st *storage.Store, bus *events.Bus, opts Options) (*Manager, err
 			baseCancel()
 			return nil, fmt.Errorf("jobs: job %q has no handler", job.ID)
 		}
+		var sched *Schedule
+		if job.Schedule != "" {
+			parsed, err := parseSchedule(job.Schedule)
+			if err != nil {
+				baseCancel()
+				return nil, fmt.Errorf("jobs: job %q has invalid schedule: %w", job.ID, err)
+			}
+			job.Schedule = strings.TrimSpace(job.Schedule)
+			sched = parsed
+		}
 		if job.State == "" {
 			job.State = StateQueued
 		}
@@ -125,13 +135,34 @@ func NewManager(st *storage.Store, bus *events.Bus, opts Options) (*Manager, err
 		changed := false
 		switch job.State {
 		case StateRunning:
-			if job.RetryCount < m.opts.MaxRetries {
-				job.RetryCount++
-				job.State = StateQueued
-				job.ErrorCode = ""
+			if sched != nil {
+				// A recurring job interrupted by a crash/shutdown is never
+				// made terminal: reschedule its next occurrence.
+				next := sched.Next(now)
+				if next.IsZero() {
+					job.State = StateFailed
+					job.ErrorCode = errs.Internal
+					job.NextRunAt = time.Time{}
+				} else {
+					job.State = StateQueued
+					job.NextRunAt = next
+					job.Progress = 0
+					if job.RetryCount < m.opts.MaxRetries {
+						job.RetryCount++
+						job.ErrorCode = ""
+					} else {
+						job.ErrorCode = errs.Internal
+					}
+				}
 			} else {
-				job.State = StateFailed
-				job.ErrorCode = errs.Internal
+				if job.RetryCount < m.opts.MaxRetries {
+					job.RetryCount++
+					job.State = StateQueued
+					job.ErrorCode = ""
+				} else {
+					job.State = StateFailed
+					job.ErrorCode = errs.Internal
+				}
 			}
 			job.UpdatedAt = now
 			changed = true
@@ -147,7 +178,12 @@ func NewManager(st *storage.Store, bus *events.Bus, opts Options) (*Manager, err
 		}
 		m.jobs[job.ID] = &job
 		if job.State == StateQueued {
-			queued = append(queued, &job)
+			// Scheduled jobs waiting for their next_run_at are not placed in
+			// the worker queue until they become due; due-queued jobs
+			// (next_run_at cleared) and all one-off jobs are queued now.
+			if job.Schedule == "" || job.NextRunAt.IsZero() {
+				queued = append(queued, &job)
+			}
 		}
 	}
 	sort.Slice(queued, func(i, j int) bool {
@@ -204,6 +240,8 @@ func (m *Manager) Start() {
 		m.wg.Add(1)
 		go m.worker()
 	}
+	m.wg.Add(1)
+	go m.schedulerLoop()
 	m.cond.Broadcast()
 }
 
@@ -215,6 +253,15 @@ func (m *Manager) Submit(spec Spec) (*Job, error) {
 	}
 	if len(spec.Args) > 0 && !json.Valid(spec.Args) {
 		return nil, errs.Invalid("args 不是合法 JSON")
+	}
+	scheduleExpr := strings.TrimSpace(spec.Schedule)
+	var sched *Schedule
+	if scheduleExpr != "" {
+		parsed, err := ParseSchedule(scheduleExpr)
+		if err != nil {
+			return nil, err
+		}
+		sched = parsed
 	}
 
 	m.mu.Lock()
@@ -231,7 +278,9 @@ func (m *Manager) Submit(spec Spec) (*Job, error) {
 			return nil, errs.New(errs.PermissionDenied, "handler 不允许该插件调用")
 		}
 	}
-	if len(m.queue) >= m.opts.MaxQueue {
+	// Scheduled jobs wait for their next occurrence and only consume a queue
+	// slot when they become due, so they are not rejected on submission.
+	if sched == nil && len(m.queue) >= m.opts.MaxQueue {
 		return nil, errs.New(errs.Conflict, "任务队列已满")
 	}
 	id, err := m.newJobIDLocked()
@@ -254,14 +303,25 @@ func (m *Manager) Submit(spec Spec) (*Job, error) {
 		UpdatedAt: now,
 		RequestID: spec.RequestID,
 		LogRef:    id,
+		Schedule:  scheduleExpr,
+	}
+	if sched != nil {
+		job.NextRunAt = sched.Next(now)
+		if job.NextRunAt.IsZero() {
+			return nil, errs.Invalid("schedule 无法计算下一次运行时间")
+		}
 	}
 	if err := m.saveLocked(job); err != nil {
 		return nil, fmt.Errorf("jobs: persist job: %w", err)
 	}
 	m.jobs[id] = job
-	m.queue = append(m.queue, id)
+	if sched == nil {
+		m.queue = append(m.queue, id)
+	}
 	m.publishLocked(job)
-	m.cond.Signal()
+	if sched == nil {
+		m.cond.Signal()
+	}
 	return cloneJob(job), nil
 }
 
@@ -330,6 +390,7 @@ func (m *Manager) Cancel(id string) error {
 	}
 	job.State = StateCancelled
 	job.ErrorCode = errs.TaskCancelled
+	job.NextRunAt = time.Time{}
 	job.UpdatedAt = time.Now().UTC()
 	_ = m.saveLocked(job)
 	m.publishLocked(job)
@@ -408,6 +469,69 @@ func (m *Manager) Close() error {
 	return nil
 }
 
+// schedulerLoop is the single goroutine that promotes due recurring jobs into
+// the normal bounded worker queue. It uses one ticker and never creates
+// per-job goroutines.
+func (m *Manager) schedulerLoop() {
+	defer m.wg.Done()
+	ticker := time.NewTicker(m.opts.ScheduleTick)
+	defer ticker.Stop()
+	m.promoteDueSchedules()
+	for {
+		select {
+		case <-m.baseCtx.Done():
+			return
+		case <-ticker.C:
+			m.promoteDueSchedules()
+		}
+	}
+}
+
+// promoteDueSchedules enqueues scheduled jobs whose NextRunAt has passed,
+// earliest first, while respecting the bounded queue capacity. Due jobs that
+// cannot be enqueued stay scheduled (with their past NextRunAt) and are
+// retried on the next tick; their NextRunAt is cleared once enqueued so they
+// are never enqueued twice.
+func (m *Manager) promoteDueSchedules() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.closed {
+		return
+	}
+	now := time.Now().UTC()
+	var due []*Job
+	for _, job := range m.jobs {
+		if job.Schedule == "" || job.State != StateQueued || job.NextRunAt.IsZero() || job.NextRunAt.After(now) {
+			continue
+		}
+		due = append(due, job)
+	}
+	if len(due) == 0 {
+		return
+	}
+	sort.Slice(due, func(i, j int) bool {
+		if !due[i].NextRunAt.Equal(due[j].NextRunAt) {
+			return due[i].NextRunAt.Before(due[j].NextRunAt)
+		}
+		return due[i].ID < due[j].ID
+	})
+	promoted := false
+	for _, job := range due {
+		if len(m.queue) >= m.opts.MaxQueue {
+			break
+		}
+		job.NextRunAt = time.Time{}
+		job.UpdatedAt = now
+		_ = m.saveLocked(job)
+		m.queue = append(m.queue, job.ID)
+		m.publishLocked(job)
+		promoted = true
+	}
+	if promoted {
+		m.cond.Broadcast()
+	}
+}
+
 func (m *Manager) worker() {
 	defer m.wg.Done()
 	for {
@@ -438,6 +562,9 @@ func (m *Manager) worker() {
 			job = candidate
 			snap = cloneJob(job)
 			rh = m.handlers[job.Handler]
+			if job.Schedule != "" {
+				job.Progress = 0
+			}
 			job.State = StateRunning
 			job.UpdatedAt = time.Now().UTC()
 			ctx, cancel = m.newJobContext()
@@ -477,11 +604,17 @@ func (m *Manager) execute(job *Job, snap *Job, rh *registeredHandler, ctx contex
 	case userCancelled:
 		job.State = StateCancelled
 		job.ErrorCode = errs.TaskCancelled
+		job.NextRunAt = time.Time{}
 	case m.closed:
 		// Graceful shutdown: leave the job recoverable on restart.
 		job.State = StateQueued
 		job.UpdatedAt = now
+		if job.Schedule != "" {
+			job.Progress = 0
+		}
 		m.queue = append(m.queue, job.ID)
+	case job.Schedule != "":
+		m.finishRecurringLocked(job, now, ctx.Err(), handlerErr)
 	case ctx.Err() == context.DeadlineExceeded:
 		job.State = StateFailed
 		job.ErrorCode = errs.TaskTimeout
@@ -524,6 +657,55 @@ func (m *Manager) execute(job *Job, snap *Job, rh *registeredHandler, ctx contex
 	_ = m.saveLocked(job)
 	m.publishLocked(job)
 	m.cond.Broadcast()
+}
+
+// finishRecurringLocked updates a recurring job after one execution. It never
+// marks the job terminal: the next occurrence is computed strictly after now
+// so a past-due or long-running job cannot trigger an unbounded catch-up
+// loop. Failed occurrences record their error code and increment RetryCount
+// (bounded by MaxRetries, reset on success) but still reschedule.
+func (m *Manager) finishRecurringLocked(job *Job, now time.Time, ctxErr, handlerErr error) {
+	job.State = StateQueued
+	job.UpdatedAt = now
+	job.Progress = 0
+	sched, err := parseSchedule(job.Schedule)
+	if err != nil {
+		job.State = StateFailed
+		job.ErrorCode = errs.Internal
+		job.NextRunAt = time.Time{}
+		return
+	}
+	next := sched.Next(now)
+	if next.IsZero() {
+		job.State = StateFailed
+		job.ErrorCode = errs.Internal
+		job.NextRunAt = time.Time{}
+		return
+	}
+	job.NextRunAt = next
+	switch {
+	case ctxErr == context.DeadlineExceeded:
+		job.ErrorCode = errs.TaskTimeout
+		m.noteRecurringFailureLocked(job)
+	case handlerErr != nil:
+		code := errs.Internal
+		var e *errs.Error
+		if errors.As(handlerErr, &e) && e.Code != "" {
+			code = e.Code
+		}
+		job.ErrorCode = code
+		m.noteRecurringFailureLocked(job)
+	default:
+		job.ErrorCode = ""
+		job.RetryCount = 0
+		job.Progress = 100
+	}
+}
+
+func (m *Manager) noteRecurringFailureLocked(job *Job) {
+	if job.RetryCount < m.opts.MaxRetries {
+		job.RetryCount++
+	}
 }
 
 func callHandler(ctx context.Context, fn Handler, job *Job, rt Runtime) (err error) {

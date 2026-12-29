@@ -9,8 +9,10 @@ import "github.com/zhangsen0/nexpanel/internal/osadapter/linux"
 // directly with linux.Options.Root.
 func New(opts Options) Adapter {
 	return linux.New(linux.Options{
-		DataDir:             opts.DataDir,
-		AllowPackageInstall: opts.AllowPackageInstall,
-		CommandTimeout:      opts.CommandTimeout,
+		DataDir:                 opts.DataDir,
+		AllowPackageInstall:     opts.AllowPackageInstall,
+		CommandTimeout:          opts.CommandTimeout,
+		NetworkRollbackTimeout:  opts.NetworkRollbackTimeout,
+		FirewallRollbackTimeout: opts.FirewallRollbackTimeout,
 	})
 }

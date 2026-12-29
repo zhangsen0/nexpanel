@@ -197,11 +197,11 @@ CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build ./cmd/paneld
 
 ## 当前边界（明确不做假成功）
 
-- Linux 的 `NetworkApply`、`FirewallApply`、`SchedulerApply` 返回 `UNSUPPORTED`，需要先完成架构要求的“临时应用→探测→确认→提交/自动回滚”事务；不会用任意命令替代。
-- Windows 适配器为可编译骨架：身份、基础文件系统、网络接口可用，进程/服务/防火墙/包管理等返回 `UNSUPPORTED`。Windows Service 安装尚未实现，当前以前台模式运行。
+- Linux/Windows 的 `NetworkApply`、`FirewallApply` 已实现快照、自动回滚定时器、`confirm`/`rollback` 操作；控制面不内置网络连通性探测和图形化变更确认页，调用方需在超时前确认，否则适配器自动恢复快照。
+- Windows 适配器已实现架构定义的完整 OSAdapter 接口（Win32 + 固定参数的内置工具），但当前环境没有真实 Windows 主机，Windows 原生路径仅做交叉编译和解析器测试，仍需在 Windows Server 上做集成验证；Windows Service 安装和 Windows 上的核心自更新尚未实现，当前需要前台运行。
 - 更新器完成签名校验、下载、自检、原子替换与回滚，但不会自行重启进程；需服务管理器或管理员重启后生效。
 - Windows 上的核心自更新替换尚未实现（返回 `UPDATE_FAILED`），Linux 原子替换与回滚已实现并通过单元测试。
-- `panel.jobs.enqueue` 目前仅支持立即执行；定时表达式返回 `UNSUPPORTED`，待核心调度器实现后启用。
+- `panel.jobs.enqueue` 支持立即执行和定时任务（5 段 cron、`@hourly/@daily/@weekly/@monthly/@yearly/@annually`、`@every <duration>`）；任务持久化并在重启后恢复。
 - 市场私有仓库 Token 目前只存在于客户端配置结构中，尚未接入加密凭据存储，因此不要依赖私有源；首版仅实现 GitHub 公网源，非 GitHub Provider 尚未实现。
 - 内置插件启用/禁用、安装/回滚、市场刷新/安装已实现；第三方无 UI 插件、后台事件插件可直接安装但不会出现在导航。
 - CSP 对插件 UI 采用 `sandbox allow-scripts` 与受限静态源；插件无法获得 Cookie/CSRF，所有业务调用经 Shell Bridge 和核心鉴权。

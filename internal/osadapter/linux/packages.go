@@ -173,10 +173,10 @@ func isNativeExit(e *errs.Error, code int) bool {
 	return false
 }
 
-// PackageInstall installs one package using apt-get only, and only when
+// PackageInstall installs one package using the first detected supported
+// manager (apt-get, dnf, yum, apk or pacman). It only runs when
 // AllowPackageInstall is enabled. The argv is fixed (no shell) and the name
-// must match the package-name grammar. All other managers, and this feature
-// by default, report UNSUPPORTED.
+// must match the package-name grammar.
 func (a *Adapter) PackageInstall(ctx context.Context, name string) (string, *errs.Error) {
 	if err := ctx.Err(); err != nil {
 		return "", a.ctxError(contract.CapPackageInstall, err)
@@ -190,23 +190,39 @@ func (a *Adapter) PackageInstall(ctx context.Context, name string) (string, *err
 		e.Platform = platformName
 		return "", e
 	}
-	hasApt := false
-	for _, m := range a.detectPackageManagers() {
-		if m.Name == "apt" {
-			hasApt = true
-			break
-		}
-	}
-	if !hasApt {
+	managers := a.detectPackageManagers()
+	if len(managers) == 0 {
 		return "", contract.Unsupported(platformName, contract.CapPackageInstall,
-			"only apt-get installation is supported and apt-get was not found")
+			"no supported package manager found (apt-get, dnf, yum, apk, pacman)")
+	}
+	manager := managers[0]
+	var tool string
+	var args []string
+	switch manager.Name {
+	case "apt":
+		tool = "apt-get"
+		args = []string{"install", "-y", "--no-install-recommends", name}
+	case "dnf":
+		tool = "dnf"
+		args = []string{"install", "-y", name}
+	case "yum":
+		tool = "yum"
+		args = []string{"install", "-y", name}
+	case "apk":
+		tool = "apk"
+		args = []string{"add", "--no-cache", name}
+	case "pacman":
+		tool = "pacman"
+		args = []string{"-S", "--noconfirm", name}
+	default:
+		return "", contract.Unsupported(platformName, contract.CapPackageInstall,
+			"no supported package manager found (apt-get, dnf, yum, apk, pacman)")
 	}
 	timeout := installTimeout
 	if a.commandTimeout > timeout {
 		timeout = a.commandTimeout
 	}
-	if _, e := a.runCommand(ctx, contract.CapPackageInstall, "apt-get",
-		[]string{"install", "-y", "--no-install-recommends", name}, timeout); e != nil {
+	if _, e := a.runCommand(ctx, contract.CapPackageInstall, tool, args, timeout); e != nil {
 		return "", e
 	}
 	return "package.install:" + name, nil

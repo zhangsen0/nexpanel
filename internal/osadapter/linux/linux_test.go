@@ -51,15 +51,14 @@ func TestIdentityAndCapabilities(t *testing.T) {
 			t.Errorf("%s should be supported: %+v", key, rep.Capabilities[key])
 		}
 	}
-	// Unsafe operations are always unsupported by the adapter.
-	for _, key := range []string{contract.CapNetworkApply, contract.CapFirewallApply, contract.CapSchedulerApply} {
-		c := rep.Capabilities[key]
-		if c.Supported || c.Reason == "" {
-			t.Errorf("%s = %+v, want unsupported with reason", key, c)
-		}
-	}
 	if rep.Capabilities[contract.CapPackageInstall].Supported {
 		t.Error("package.install should be disabled by default")
+	}
+	// Unsupported capabilities must always explain why.
+	for key, c := range rep.Capabilities {
+		if !c.Supported && c.Reason == "" {
+			t.Errorf("%s is unsupported without a reason", key)
+		}
 	}
 }
 
@@ -93,9 +92,15 @@ func TestCapabilityDetectionWithFakeTools(t *testing.T) {
 	if !rep.Capabilities[contract.CapPackageApt].Supported || !rep.Capabilities[contract.CapServiceSystemd].Supported {
 		t.Fatal("expected apt/systemd detection")
 	}
+	if !rep.Capabilities[contract.CapFirewallApply].Supported {
+		t.Errorf("firewall.apply should be supported with nft: %+v", rep.Capabilities[contract.CapFirewallApply])
+	}
+	if rep.Capabilities[contract.CapNetworkApply].Supported {
+		t.Errorf("network.apply should require the ip tool: %+v", rep.Capabilities[contract.CapNetworkApply])
+	}
 
 	// No tools at all: tools backed capabilities are unsupported with reasons.
-	empty := New(Options{ToolDirs: []string{t.TempDir()}})
+	empty := New(Options{ToolDirs: []string{t.TempDir()}, Root: t.TempDir()})
 	rep, e = empty.Capabilities(context.Background())
 	if e != nil {
 		t.Fatal(e)
@@ -104,6 +109,8 @@ func TestCapabilityDetectionWithFakeTools(t *testing.T) {
 		contract.CapServiceSystemd, contract.CapServiceOpenRC, contract.CapServiceSysV,
 		contract.CapServiceList, contract.CapServiceControl,
 		contract.CapFirewallStatus, contract.CapFirewallNftables,
+		contract.CapFirewallApply, contract.CapNetworkApply,
+		contract.CapSchedulerApply, contract.CapPackageInstall,
 		contract.CapPackageManagers, contract.CapPackageQuery,
 	} {
 		c := rep.Capabilities[key]
@@ -132,6 +139,15 @@ func TestCapabilitiesAllowPackageInstall(t *testing.T) {
 	}
 	if !rep.Capabilities[contract.CapPackageApt].Supported {
 		t.Fatal("apt should be detected")
+	}
+
+	none := New(Options{ToolDirs: []string{t.TempDir()}, AllowPackageInstall: true, Root: t.TempDir()})
+	rep, e = none.Capabilities(context.Background())
+	if e != nil {
+		t.Fatal(e)
+	}
+	if rep.Capabilities[contract.CapPackageInstall].Supported || rep.Capabilities[contract.CapPackageInstall].Reason == "" {
+		t.Fatalf("package.install without managers = %+v, want unsupported with reason", rep.Capabilities[contract.CapPackageInstall])
 	}
 }
 
@@ -423,19 +439,24 @@ func TestSchedulerParsing(t *testing.T) {
 	}
 
 	// No cron configuration in the root: list is unsupported.
-	empty := New(Options{Root: t.TempDir()})
+	empty := New(Options{Root: t.TempDir(), ToolDirs: []string{t.TempDir()}})
 	if _, e := empty.SchedulerList(context.Background()); e == nil || e.Code != errs.Unsupported {
 		t.Fatalf("empty scheduler = %v", e)
 	}
-	if e := a.SchedulerApply(context.Background(), contract.ScheduledTask{ID: "x"}); e == nil || e.Code != errs.Unsupported {
-		t.Fatalf("scheduler apply = %v", e)
+	if e := empty.SchedulerApply(context.Background(), contract.ScheduledTask{ID: "x"}); e == nil || e.Code != errs.Unsupported {
+		t.Fatalf("scheduler apply without cron support = %v", e)
+	}
+	// Disabled tasks simply remove a managed file; removing a missing file is
+	// a successful no-op.
+	if e := a.SchedulerApply(context.Background(), contract.ScheduledTask{ID: "x"}); e != nil {
+		t.Fatalf("scheduler remove = %v", e)
 	}
 }
 
 func TestUnsupportedMutations(t *testing.T) {
-	a := New(Options{})
+	a := New(Options{Root: t.TempDir(), ToolDirs: []string{t.TempDir()}})
 	ctx := context.Background()
-	if _, e := a.NetworkApply(ctx, contract.NetworkPlan{Interface: "eth0"}); e == nil || e.Code != errs.Unsupported {
+	if _, e := a.NetworkApply(ctx, contract.NetworkPlan{Interface: "eth0", MTU: 1500}); e == nil || e.Code != errs.Unsupported {
 		t.Fatalf("network apply = %v", e)
 	}
 	if _, e := a.FirewallApply(ctx, contract.FirewallRuleset{}); e == nil || e.Code != errs.Unsupported {
@@ -618,12 +639,19 @@ func TestPackageInstallAllowlist(t *testing.T) {
 		t.Fatalf("query = %+v, %v", info, e)
 	}
 
-	// Only apt-get is supported for installation.
+	// apk is also supported now.
 	apkTools := t.TempDir()
-	writeTool(t, apkTools, "apk", "#!/bin/sh\nexit 0\n")
+	writeTool(t, apkTools, "apk", "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$0.args\"\n")
 	b := New(Options{ToolDirs: []string{apkTools}, AllowPackageInstall: true})
-	if _, e := b.PackageInstall(ctx, "nginx"); e == nil || e.Code != errs.Unsupported {
-		t.Fatalf("non-apt install = %v", e)
+	if _, e := b.PackageInstall(ctx, "nginx"); e != nil {
+		t.Fatalf("apk install = %v", e)
+	}
+	apkArgs, err := os.ReadFile(filepath.Join(apkTools, "apk.args"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(apkArgs) != "add\n--no-cache\nnginx\n" {
+		t.Fatalf("apk argv = %q", apkArgs)
 	}
 }
 

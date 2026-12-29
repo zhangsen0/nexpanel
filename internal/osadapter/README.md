@@ -16,7 +16,7 @@ never pretend to succeed.
 | `new_linux.go`, `new_windows.go`, `new_other.go` | Build tagged constructors `New(opts Options) Adapter`. |
 | `unsupported_adapter.go` | All-`UNSUPPORTED` adapter for platforms without an implementation (e.g. darwin). |
 | `linux/` | Real Linux adapter (`//go:build linux`). |
-| `windows/` | Windows skeleton (`//go:build windows`). |
+| `windows/` | Native Windows adapter (`//go:build windows`): Win32 APIs plus fixed-argv `netsh`, `schtasks`, `winget`/`choco`. |
 | `mock/` | Deterministic mock for the SDK development host and tests. |
 
 `adapter.go` originally defined the types directly. Because `New` in this
@@ -29,9 +29,11 @@ method signature is unchanged; `adapter.go` still exposes the same API.
 
 ```go
 type Options struct {
-    DataDir             string        // data directory (mock filesystem root; linux tool cwd)
-    AllowPackageInstall bool          // enables the narrow apt-get install path
-    CommandTimeout      time.Duration // per-command timeout; 0 = 15s default
+    DataDir                 string        // data directory (mock filesystem root; adapter working/state dir)
+    AllowPackageInstall     bool          // enables detected package managers (disabled by default)
+    CommandTimeout          time.Duration // per-command timeout; 0 = adapter default
+    NetworkRollbackTimeout  time.Duration // network auto-rollback deadline; 0 = adapter default
+    FirewallRollbackTimeout time.Duration // firewall auto-rollback deadline; 0 = adapter default
 }
 
 func New(opts Options) Adapter
@@ -48,27 +50,26 @@ Errors carry `code`, `message`, `retryable`, `platform`, and `native_code`
 
 ## Support matrix
 
-| Capability | Linux | Windows skeleton | Mock |
+| Capability | Linux | Windows | Mock |
 |---|---|---|---|
-| identity, metrics, disks | yes | identity only | yes |
-| filesystem list/stat/read/write/mkdir/delete/rename | yes (confined, atomic writes) | basics via `os` | yes |
-| process list / signal | yes (`/proc`, allowlisted signals) | no | yes |
-| service list / control | systemd, OpenRC, SysV if detected | no | yes |
-| network interfaces / routes | yes | interfaces only | yes |
-| network.apply | **UNSUPPORTED** (needs core transaction/rollback) | **UNSUPPORTED** | simulated |
-| firewall status | nft, iptables, ufw, firewalld if detected (read-only) | **UNSUPPORTED** | simulated |
-| firewall.apply | **UNSUPPORTED** (needs transaction/rollback) | **UNSUPPORTED** | simulated |
-| scheduler.list | `/etc/crontab`, `/etc/cron.d` (read-only) | **UNSUPPORTED** | yes |
-| scheduler.apply | **UNSUPPORTED** | **UNSUPPORTED** | simulated |
-| package managers / query | apt, dnf, yum, apk, pacman | **UNSUPPORTED** | yes |
-| package.install | apt-get only, only if `AllowPackageInstall` | **UNSUPPORTED** | simulated |
+| identity, metrics, disks | yes | yes (Win32) | yes |
+| filesystem list/stat/read/write/mkdir/delete/rename | yes (confined, atomic writes) | yes via `os` | yes |
+| process list / signal | yes (`/proc`, allowlisted signals) | yes (Toolhelp, `KILL`/`TERM`) | yes |
+| service list / control | systemd, OpenRC, SysV if detected | yes (SCM) | yes |
+| network interfaces / routes | yes | yes (IP Helper) | yes |
+| network.apply | `ip` transaction + confirm/rollback | `netsh` transaction + confirm/rollback | simulated |
+| firewall status | nft, iptables, ufw, firewalld if detected | `netsh advfirewall` | simulated |
+| firewall.apply | nft/iptables transaction + confirm/rollback; ufw/firewalld-only unsupported | managed rules + confirm/rollback | simulated |
+| scheduler.list | `/etc/crontab`, `/etc/cron.d` | `schtasks` | yes |
+| scheduler.apply | managed `/etc/cron.d/nexpanel-<id>` | `NexPanel-<id>` tasks | simulated |
+| package managers / query | apt, dnf, yum, apk, pacman | winget, choco (scoop detect only) | yes |
+| package.install | all detected managers, only if `AllowPackageInstall` | winget/choco, only if `AllowPackageInstall` | simulated |
 
-The real adapters deliberately do not implement network, firewall or scheduler
-mutation: architecture section 5.5 requires a core-owned transaction
-(PREPARE → APPLY_TEMPORARY → PROBE → WAIT_USER_CONFIRM → COMMIT/AUTO_ROLLBACK),
-which an adapter must not bypass. The mock supports these operations so plugin
-flows can be developed without touching the host; that difference is
-intentional and documented in `mock/README.md`.
+Network and firewall mutations use a snapshot + automatic rollback timer. The
+Host API exposes `confirm` and `rollback` operations; the pending operation ID
+identifies the transaction. The adapters never shell out, never call
+`cmd /c`/PowerShell, and never report a missing tool as success. The mock
+supports the same operations for development without touching the host.
 
 ## Build and test
 

@@ -37,27 +37,45 @@ type Options struct {
 	// DataDir is used as the working directory for spawned tools when it
 	// exists; otherwise "/" is used.
 	DataDir string
-	// AllowPackageInstall enables apt-get installation. Disabled by default.
+	// AllowPackageInstall enables package installation through the detected
+	// supported manager. Disabled by default.
 	AllowPackageInstall bool
 	// CommandTimeout bounds external commands. Zero means 15 seconds.
 	CommandTimeout time.Duration
 	// ToolDirs overrides the directories searched for external tools. It
 	// exists for tests; the default is the fixed system PATH allowlist.
 	ToolDirs []string
+	// NetworkRollbackTimeout bounds how long an applied network transaction
+	// stays active before it is automatically rolled back unless confirmed.
+	// Zero falls back to RollbackTimeout, then to 120 seconds.
+	NetworkRollbackTimeout time.Duration
+	// FirewallRollbackTimeout bounds how long an applied firewall transaction
+	// stays active before it is automatically rolled back unless confirmed.
+	// Zero falls back to RollbackTimeout, then to 120 seconds.
+	FirewallRollbackTimeout time.Duration
+	// RollbackTimeout is a convenience default for both network and firewall
+	// automatic rollback. Zero means 120 seconds.
+	RollbackTimeout time.Duration
 }
 
 // Adapter is the Linux implementation of contract.Adapter.
 type Adapter struct {
-	root                string
-	workDir             string
-	toolDirs            []string
-	allowPackageInstall bool
-	commandTimeout      time.Duration
+	root                    string
+	workDir                 string
+	toolDirs                []string
+	allowPackageInstall     bool
+	commandTimeout          time.Duration
+	networkRollbackTimeout  time.Duration
+	firewallRollbackTimeout time.Duration
 
 	cpuMu   sync.Mutex
 	cpuPrev cpuSample
 	hasCPUP bool
 	cpuPct  float64
+
+	txMu        sync.Mutex
+	networkTxs  map[string]*networkTransaction
+	firewallTxs map[string]*firewallTransaction
 }
 
 var _ contract.Adapter = (*Adapter)(nil)
@@ -91,12 +109,30 @@ func New(opts Options) *Adapter {
 	if timeout <= 0 {
 		timeout = defaultCommandTimeout
 	}
+	networkTimeout := opts.NetworkRollbackTimeout
+	if networkTimeout <= 0 {
+		networkTimeout = opts.RollbackTimeout
+	}
+	if networkTimeout <= 0 {
+		networkTimeout = defaultRollbackTimeout
+	}
+	firewallTimeout := opts.FirewallRollbackTimeout
+	if firewallTimeout <= 0 {
+		firewallTimeout = opts.RollbackTimeout
+	}
+	if firewallTimeout <= 0 {
+		firewallTimeout = defaultRollbackTimeout
+	}
 	return &Adapter{
-		root:                root,
-		workDir:             workDir,
-		toolDirs:            append([]string(nil), toolDirs...),
-		allowPackageInstall: opts.AllowPackageInstall,
-		commandTimeout:      timeout,
+		root:                    root,
+		workDir:                 workDir,
+		toolDirs:                append([]string(nil), toolDirs...),
+		allowPackageInstall:     opts.AllowPackageInstall,
+		commandTimeout:          timeout,
+		networkRollbackTimeout:  networkTimeout,
+		firewallRollbackTimeout: firewallTimeout,
+		networkTxs:              map[string]*networkTransaction{},
+		firewallTxs:             map[string]*firewallTransaction{},
 	}
 }
 
@@ -171,9 +207,13 @@ func (a *Adapter) Capabilities(ctx context.Context) (contract.CapabilityReport, 
 		set(contract.CapServiceControl, false, reason)
 	}
 
-	// Network changes are intentionally not implemented by the adapter:
-	// they require the core transaction/probe/rollback coordinator.
-	set(contract.CapNetworkApply, false, "network changes are disabled in the adapter; they require a transaction with probe and rollback")
+	// Network changes use the ip tool with JSON snapshots and a
+	// confirm/rollback transaction in the adapter.
+	if ok, reason := a.networkApplySupport(ctx); ok {
+		set(contract.CapNetworkApply, true, "")
+	} else {
+		set(contract.CapNetworkApply, false, reason)
+	}
 
 	// Firewall status detection.
 	_, hasNft := a.lookTool("nft")
@@ -189,13 +229,33 @@ func (a *Adapter) Capabilities(ctx context.Context) (contract.CapabilityReport, 
 	} else {
 		set(contract.CapFirewallStatus, false, "no supported firewall tool found (nft, iptables, ufw, firewall-cmd)")
 	}
-	set(contract.CapFirewallApply, false, "firewall changes are disabled in the adapter; they require a transaction with rollback")
+	backend, hasBackend := a.detectFirewallBackend()
+	switch {
+	case hasBackend && (backend.name == "nftables" || backend.name == "iptables"):
+		set(contract.CapFirewallApply, true, "")
+	case hasBackend:
+		set(contract.CapFirewallApply, false, "firewall apply supports nftables and iptables only; detected "+backend.name)
+	default:
+		set(contract.CapFirewallApply, false, "no supported firewall tool found (nft, iptables)")
+	}
 
-	// Scheduler (read-only cron parsing).
-	hasCron := dirExists(a.hostPath("/etc/cron.d")) || fileExists(a.hostPath("/etc/crontab"))
-	set(contract.CapSchedulerCron, hasCron, "no cron configuration found")
-	set(contract.CapSchedulerList, hasCron, "no cron configuration found")
-	set(contract.CapSchedulerApply, false, "scheduler changes are disabled in the adapter; edit cron files explicitly")
+	// Scheduler: listing parses cron configuration; applying manages
+	// NexPanel-owned fragments under /etc/cron.d.
+	hasCronConfig := dirExists(a.hostPath("/etc/cron.d")) || fileExists(a.hostPath("/etc/crontab"))
+	hasCronTool := false
+	for _, tool := range []string{"cron", "crond", "crontab"} {
+		if _, ok := a.lookTool(tool); ok {
+			hasCronTool = true
+			break
+		}
+	}
+	set(contract.CapSchedulerCron, hasCronConfig || hasCronTool, "no cron configuration or cron tool found")
+	set(contract.CapSchedulerList, hasCronConfig, "no cron configuration found")
+	if ok, reason := a.schedulerApplySupport(); ok {
+		set(contract.CapSchedulerApply, true, "")
+	} else {
+		set(contract.CapSchedulerApply, false, reason)
+	}
 
 	// Package managers.
 	managers := a.detectPackageManagers()
@@ -208,7 +268,7 @@ func (a *Adapter) Capabilities(ctx context.Context) (contract.CapabilityReport, 
 		if m.QueryPath != "" {
 			queryOK = true
 		}
-		if m.Name == "apt" && m.Path != "" && a.allowPackageInstall {
+		if m.Path != "" && a.allowPackageInstall {
 			installOK = true
 		}
 	}
@@ -225,7 +285,7 @@ func (a *Adapter) Capabilities(ctx context.Context) (contract.CapabilityReport, 
 	} else if !a.allowPackageInstall {
 		set(contract.CapPackageInstall, false, "package installation is disabled (AllowPackageInstall=false)")
 	} else {
-		set(contract.CapPackageInstall, false, "only apt-get installation is supported and apt-get was not found")
+		set(contract.CapPackageInstall, false, managersReason)
 	}
 
 	return contract.CapabilityReport{

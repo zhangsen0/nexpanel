@@ -11,10 +11,18 @@ opts := linux.Options{
     DataDir:             "/var/lib/nexpanel", // tool cwd if it exists
     AllowPackageInstall: false,            // high-risk, off by default
     CommandTimeout:      15 * time.Second, // 0 => 15s
+    NetworkRollbackTimeout:  2 * time.Minute, // 0 => RollbackTimeout or 120s
+    FirewallRollbackTimeout: 2 * time.Minute, // 0 => RollbackTimeout or 120s
+    RollbackTimeout:     2 * time.Minute,  // common fallback for both
     ToolDirs:            nil,              // tests only; default is fixed system dirs
 }
 adapter := linux.New(opts)
 ```
+
+`RollbackTimeout` is a shared convenience fallback. If a per-kind timeout is
+zero, the adapter uses `RollbackTimeout`, and if both are zero it uses 120
+seconds. The per-kind fields exist so tests can use short timers without
+affecting the other transaction type.
 
 `osadapter.New(Options)` builds this adapter with `Root: "/"` and no way to
 change the root; tests construct `linux.New` directly to use a temporary root.
@@ -49,19 +57,73 @@ change the root; tests construct `linux.New` directly to use a temporary root.
   `UNSUPPORTED`.
 * **Network** — interfaces from `net.Interfaces` plus counters from
   `/proc/net/dev`; routes from `/proc/net/route` as CIDR destinations.
-  `NetworkApply` always returns `UNSUPPORTED`.
+  `NetworkApply` is a real transaction built on the `ip` tool and `ip -j`
+  JSON snapshots. The plan is validated first (existing interface grammar,
+  CIDR addresses, gateway IP and family, DNS IPs, MTU 576..9000 or 0, comment);
+  the snapshot records global IPv4/IPv6 addresses on the target interface,
+  default routes, MTU and `<root>/etc/resolv.conf` (content, mode, or symlink
+  target). Apply sets MTU with `ip link`, replaces/removes addresses with
+  `ip addr replace|del`, flushes and replaces the gateway family's default
+  route, and atomically writes `resolv.conf` for DNS. Addresses are replaced
+  before stale ones are removed; an empty address list leaves existing
+  addresses untouched. Every apply step uses fixed argv and no shell.
+  `NetworkApply` returns an operation ID and starts an automatic rollback
+  timer. `NetworkConfirm` commits and cancels the timer; `NetworkRollback`
+  restores the snapshot immediately. Unknown or expired IDs return
+  `NOT_FOUND`. If any apply step fails, the snapshot is restored and the
+  structured apply error is returned. Missing `ip` or an `ip` without JSON
+  support returns `UNSUPPORTED` with a reason.
 * **Firewall** — read-only status using the first detected of `nft`,
   `iptables`, `ufw`, `firewall-cmd`; output is parsed into structured JSON
-  objects/maps. `FirewallApply` always returns `UNSUPPORTED`.
-* **Scheduler** — read-only parsing of `<root>/etc/crontab` and
-  `<root>/etc/cron.d/*` (system crontab format with user column). Missing cron
-  files make the capability unsupported. `SchedulerApply` returns `UNSUPPORTED`.
+  objects/maps. `FirewallApply` supports the detected `nftables` or `iptables`
+  backend only (if only `ufw`/`firewalld` exists it returns `UNSUPPORTED`).
+  Rules are validated strictly: action `accept|allow`, `drop|deny`, `reject`;
+  protocol `tcp|udp|icmp|icmpv6|all`; single port or `start:end`/`start-end`
+  range 1..65535 (tcp/udp only); IPv4/IPv6 address or CIDR source; bounded
+  printable comment; IPv6 sources and `icmpv6` are rejected on iptables.
+  * `iptables`: dedicated `NEXPANEL` chain plus a jump from `INPUT`. Existing
+    rules are preserved; the snapshot stores the previous chain rules and the
+    positions of existing `INPUT` jumps so rollback recreates them.
+  * `nftables`: dedicated `inet nexpanel` table with an `input` base chain
+    (policy accept). The previous table is captured as text and restored by
+    loading it through `nft -f <temporary file>`; rules are loaded from a
+    temporary script. The temporary file is mode 0600 and removed after use.
+  `FirewallApply` returns an operation ID with an automatic rollback timer;
+  `FirewallConfirm` / `FirewallRollback` have the same semantics and
+  `NOT_FOUND` behavior as the network transaction, and apply failures restore
+  the previous managed state before returning the structured error.
+* **Scheduler** — reads `<root>/etc/crontab` and `<root>/etc/cron.d/*`
+  (system crontab format with user column; `@reboot/@hourly/@daily/@weekly/
+  @monthly/@yearly/@annually` macros are parsed too). `SchedulerApply` manages
+  only `<root>/etc/cron.d/nexpanel-<id>`: task IDs are alphanumeric with
+  `_-.` (starting alphanumeric, max 64 chars), schedules are validated 5-field cron expressions or the
+  supported macros, and commands must be non-empty, at most 4096 bytes, and
+  free of newlines/control characters. Enabled files use mode 0644 and the
+  cron directory is kept at 0755 (created when a cron tool is present). The
+  managed line runs as `root`. `Enabled=false` or an empty command removes the
+  managed file; removal is idempotent. SchedulerList includes managed entries
+  with their task ID as `ID`. Cron is never invoked and commands are never
+  executed. If `<root>/etc/cron.d` is absent and no `cron`/`crond`/`crontab`
+  tool is found the capability is false with a reason and apply returns
+  `UNSUPPORTED`.
 * **Packages** — detects `apt-get`/`dpkg-query`, `dnf`/`rpm`, `yum`/`rpm`,
   `apk`, `pacman`. `PackageManagers` reports the install/manager tool paths.
   `PackageQuery` uses `dpkg-query -W -f=...`, `rpm -q --qf ...`, `apk info -v`,
   `pacman -Q`; exit code 1 is reported as status `not-installed` rather than an
-  error. `PackageInstall` is `UNSUPPORTED` unless `AllowPackageInstall` is true
-  and only runs `apt-get install -y --no-install-recommends <validated-name>`.
+  error. `PackageInstall` is gated by `AllowPackageInstall` and uses the first
+  detected manager with fixed argv: apt-get
+  `install -y --no-install-recommends <name>`, dnf/yum `install -y <name>`,
+  apk `add --no-cache <name>`, pacman `-S --noconfirm <name>`. Package names
+  must match `^[A-Za-z0-9][A-Za-z0-9+_.:@-]{0,127}$`.
+
+## Capabilities report
+
+Runtime detection reports `network.apply` only when `ip` exists and returns
+valid `ip -j` JSON; `firewall.apply` only when `nft` or `iptables` is
+available; `scheduler.apply` when `/etc/cron.d` exists or a cron tool is
+present; and `package.install` only when `AllowPackageInstall` is true and at
+least one supported package manager is detected. Every unsupported capability
+carries a human-readable reason.
 
 ## Command execution rules
 
@@ -72,16 +134,34 @@ limited to `PATH`, `LANG`, `LC_ALL`, `TERM`. Each command uses
 and 256 KiB output bounds per stream. Non-zero exits become
 `OS_OPERATION_FAILED` with `native_code` set to the exit code; timeouts become
 retryable `TASK_TIMEOUT`; cancellation becomes `TASK_CANCELLED`. Raw output is
-only parsed by callers and never placed in error messages.
+only parsed by callers and never placed in error messages. All mutating tools
+(`ip`, `iptables`, `nft`, package managers) are invoked with explicit argv;
+the only generated file passed to a tool is the mode-0600 temporary nft script
+(`nft -f <path>`), which contains only validated rule text.
 
 Input validation: service names use `^[A-Za-z0-9][A-Za-z0-9@._:+-]{0,127}$`,
-package names use `^[A-Za-z0-9][A-Za-z0-9+_.:@-]{0,127}$`; both reject leading
-`-` and shell metacharacters.
+package names use `^[A-Za-z0-9][A-Za-z0-9+_.:@-]{0,127}$`, interface names use
+`^[A-Za-z0-9_][A-Za-z0-9_.:@-]{0,14}$`; all reject leading `-` and shell
+metacharacters.
 
 ## Known limitations
 
-* Network, firewall and scheduler mutation are intentionally unsupported until
-  the core transaction coordinator exists.
+* Network and firewall transactions are in-memory. An adapter/core restart
+  while a change is pending loses the confirm/rollback timer; the applied
+  state remains until manually changed. (The core is expected to keep the
+  lifetime of the adapter stable during a transaction.)
+* Automatic rollback is timer driven; the adapter does not perform its own
+  connectivity probe. The core still owns the probe/user-confirm workflow by
+  calling `NetworkConfirm` or `NetworkRollback`.
+* Rollback of network default routes flushes and recreates all default routes
+  captured in the snapshot for both families. Address rollback flushes global
+  addresses on the target interface and recreates the snapshotted global
+  addresses; link-local addresses are left alone.
+* iptables apply supports IPv4 sources only; use the nftables backend for
+  IPv6 rules. nftables apply is implemented with text scripts and does not
+  parse arbitrary existing nft rule expressions.
+* Managed cron entries run as `root` and the task name is not stored in the
+  cron file; `SchedulerList` reports the managed task ID as the name.
 * Firewall status, package queries and service calls depend on installed tools
   and privileges; failures are surfaced as structured errors.
 * Enabled state for systemd services is not queried (avoids a second command
@@ -93,13 +173,19 @@ package names use `^[A-Za-z0-9][A-Za-z0-9+_.:@-]{0,127}$`; both reject leading
 
 ## Tests
 
-`linux_test.go` (`//go:build linux`) covers identity/capabilities, fake-tool
-detection, tool allowlisting and argv, timeouts, cancellation, command output
-bounds, environment whitelist, metrics, disks, process listing/validation,
-filesystem confinement and symlink escapes, cron parsing, firewall parsing,
-and apt-only package install. Nothing requires root; tests that depend on host
-tools either use fake executables in temporary directories or skip. Run:
+`linux_test.go` and `linux_mutation_test.go` (`//go:build linux`) cover
+identity/capabilities, fake-tool detection, tool allowlisting and argv,
+timeouts, cancellation, command output bounds, environment whitelist, metrics,
+disks, process listing/validation, filesystem confinement and symlink escapes,
+cron parsing, firewall parsing, and all mutation paths. Network and firewall
+tests use fake `ip`/`iptables`/`nft` scripts in temporary `ToolDirs` plus a
+temporary `Root`; they never touch host networking, firewall or cron. Package
+install tests use fake manager scripts with the gate on and off. Failure paths
+cover missing tools, invalid arguments, non-JSON `ip`, apply failure with
+snapshot restore, transaction timeouts, unknown/expired operation IDs, invalid
+package names, a failing manager, and scheduler symlink escapes. Run:
 
 ```sh
-go test ./internal/osadapter/linux -race
+go test ./internal/osadapter/linux
+go vet ./internal/osadapter/linux
 ```

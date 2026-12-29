@@ -35,14 +35,17 @@ Declaring a capability in plugin.json is a request, not a grant. Installation re
 |---|---|---|---|---|
 | `system.info.read` | low | false | linux/amd64, linux/arm64, windows/amd64 | `identity` |
 | `system.metrics.read` | low | false | linux/amd64, linux/arm64, windows/amd64 | `metrics` |
+| `system.disk.read` | low | false | linux/amd64, linux/arm64, windows/amd64 | `list` |
 | `system.process.read` | low | false | linux/amd64, linux/arm64, windows/amd64 | `list` |
 | `system.process.signal` | high | true | linux/amd64, linux/arm64, windows/amd64 | `signal` |
 | `system.service.read` | low | false | linux/amd64, linux/arm64, windows/amd64 | `list` |
 | `system.service.control` | high | true | linux/amd64, linux/arm64, windows/amd64 | `control` |
 | `system.network.read` | low | false | linux/amd64, linux/arm64, windows/amd64 | `interfaces` `routes` |
-| `system.network.apply` | high | true | linux/amd64, linux/arm64 | `apply` |
+| `system.network.apply` | high | true | linux/amd64, linux/arm64 | `apply` `confirm` `rollback` |
 | `system.firewall.read` | low | false | linux/amd64, linux/arm64, windows/amd64 | `status` |
-| `system.firewall.apply` | high | true | linux/amd64, linux/arm64 | `apply` |
+| `system.firewall.apply` | high | true | linux/amd64, linux/arm64 | `apply` `confirm` `rollback` |
+| `system.scheduler.read` | low | false | linux/amd64, linux/arm64, windows/amd64 | `list` |
+| `system.scheduler.apply` | high | true | linux/amd64, linux/arm64, windows/amd64 | `apply` |
 | `package.query` | low | false | linux/amd64, linux/arm64, windows/amd64 | `query` |
 | `package.install` | high | true | linux/amd64, linux/arm64, windows/amd64 | `install` |
 | `filesystem.list` | low | false | linux/amd64, linux/arm64, windows/amd64 | `list` |
@@ -107,6 +110,28 @@ Example:
 
 ```text
 panel.core.invoke("system.metrics.read", "metrics", {})
+```
+
+### `system.disk.read`
+
+Read disk usage
+
+List mounted disks and their capacity and usage through the OS adapter.
+
+- Risk: **low**
+- Requires confirmation: `false`
+- Platforms: `linux/amd64`, `linux/arm64`, `windows/amd64`
+
+Operations:
+
+- `list` — List mounted disks with total, used and available bytes.
+  - Example args: `{}`
+  - Errors: `CAPABILITY_DENIED`, `UNSUPPORTED`
+
+Example:
+
+```text
+panel.core.invoke("system.disk.read", "list", {})
 ```
 
 ### `system.process.read`
@@ -243,16 +268,27 @@ Apply a validated network plan with transaction, confirmation and automatic roll
 
 Operations:
 
-- `apply` — Apply a network change plan atomically.
+- `apply` — Apply a network change plan atomically and return the pending operation_id.
   - Example args: `{
             "plan": {}
           }`
   - Errors: `CAPABILITY_DENIED`, `INVALID_ARGUMENT`, `UNSUPPORTED`, `OS_OPERATION_FAILED`
+- `confirm` — Confirm a pending network operation by operation_id, committing the change before the automatic rollback deadline.
+  - Example args: `{
+            "operation_id": "network.apply:eth0:1"
+          }`
+  - Errors: `CAPABILITY_DENIED`, `INVALID_ARGUMENT`, `NOT_FOUND`, `UNSUPPORTED`, `OS_OPERATION_FAILED`
+- `rollback` — Roll back a pending network operation by operation_id, restoring the saved interface and route snapshot.
+  - Example args: `{
+            "operation_id": "network.apply:eth0:1"
+          }`
+  - Errors: `CAPABILITY_DENIED`, `INVALID_ARGUMENT`, `NOT_FOUND`, `UNSUPPORTED`, `OS_OPERATION_FAILED`
 
 Example:
 
 ```text
 panel.core.invoke("system.network.apply", "apply", {"plan": {}})
+panel.core.invoke("system.network.apply", "confirm", {"operation_id": "network.apply:eth0:1"})
 ```
 
 ### `system.firewall.read`
@@ -289,16 +325,80 @@ Apply a validated firewall rule set with transaction and confirmation.
 
 Operations:
 
-- `apply` — Apply the supplied rule set.
+- `apply` — Apply the supplied rule set atomically and return the pending operation_id.
   - Example args: `{
             "rules": []
+          }`
+  - Errors: `CAPABILITY_DENIED`, `INVALID_ARGUMENT`, `UNSUPPORTED`, `OS_OPERATION_FAILED`
+- `confirm` — Confirm a pending firewall operation by operation_id, committing the rules before the automatic rollback deadline.
+  - Example args: `{
+            "operation_id": "firewall.apply:ufw:1"
+          }`
+  - Errors: `CAPABILITY_DENIED`, `INVALID_ARGUMENT`, `NOT_FOUND`, `UNSUPPORTED`, `OS_OPERATION_FAILED`
+- `rollback` — Roll back a pending firewall operation by operation_id, restoring the saved rules and enabled status.
+  - Example args: `{
+            "operation_id": "firewall.apply:ufw:1"
+          }`
+  - Errors: `CAPABILITY_DENIED`, `INVALID_ARGUMENT`, `NOT_FOUND`, `UNSUPPORTED`, `OS_OPERATION_FAILED`
+
+Example:
+
+```text
+panel.core.invoke("system.firewall.apply", "apply", {"rules": []})
+panel.core.invoke("system.firewall.apply", "confirm", {"operation_id": "firewall.apply:ufw:1"})
+```
+
+### `system.scheduler.read`
+
+List scheduled tasks
+
+List scheduled tasks managed by cron or the platform scheduler.
+
+- Risk: **low**
+- Requires confirmation: `false`
+- Platforms: `linux/amd64`, `linux/arm64`, `windows/amd64`
+
+Operations:
+
+- `list` — List scheduled tasks with id, name, schedule, command and manager.
+  - Example args: `{}`
+  - Errors: `CAPABILITY_DENIED`, `UNSUPPORTED`
+
+Example:
+
+```text
+panel.core.invoke("system.scheduler.read", "list", {})
+```
+
+### `system.scheduler.apply`
+
+Create or update a scheduled task
+
+Create or replace a scheduled task through the OS adapter. Changes affect the host scheduler and require explicit administrator approval.
+
+- Risk: **high**
+- Requires confirmation: `true`
+- Platforms: `linux/amd64`, `linux/arm64`, `windows/amd64`
+
+Operations:
+
+- `apply` — Create or update a task identified by task.id. The adapter validates the task before the scheduler is changed.
+  - Example args: `{
+            "task": {
+              "id": "cleanup",
+              "name": "Daily cache cleanup",
+              "schedule": "0 2 * * *",
+              "command": "/usr/local/bin/cleanup",
+              "enabled": true,
+              "manager": "cron"
+            }
           }`
   - Errors: `CAPABILITY_DENIED`, `INVALID_ARGUMENT`, `UNSUPPORTED`, `OS_OPERATION_FAILED`
 
 Example:
 
 ```text
-panel.core.invoke("system.firewall.apply", "apply", {"rules": []})
+panel.core.invoke("system.scheduler.apply", "apply", {"task": {"id": "cleanup", "name": "Daily cache cleanup", "schedule": "0 2 * * *", "command": "/usr/local/bin/cleanup", "enabled": true, "manager": "cron"}})
 ```
 
 ### `package.query`

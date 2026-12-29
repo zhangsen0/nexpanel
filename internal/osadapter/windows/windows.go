@@ -1,156 +1,279 @@
 //go:build windows
 
-// Package windows is the Windows OS adapter skeleton. It compiles for
-// GOOS=windows and implements the safe, standard-library-only subset:
-// identity, basic filesystem operations and network interface enumeration.
-// Every other capability reports UNSUPPORTED with a clear reason so plugins
-// can degrade gracefully. Native Win32/SCM/firewall support is future work.
+// Package windows implements the OS adapter for Windows. It uses the Go
+// standard library, Win32 APIs (kernel32, advapi32, iphlpapi, psapi, ntdll)
+// and a small, strictly allowlisted set of built-in command line tools
+// (netsh.exe, schtasks.exe, winget.exe, choco.exe). External tools are always
+// invoked with explicit argv through exec.CommandContext; no shell, cmd /c or
+// PowerShell is ever used.
 package windows
 
 import (
 	"context"
+	"errors"
 	"os"
+	"path/filepath"
 	"runtime"
+	"sync"
 	"time"
 
 	"github.com/zhangsen0/nexpanel/internal/errs"
 	"github.com/zhangsen0/nexpanel/internal/osadapter/contract"
 )
 
-const platformName = "windows"
-
 // Options configures the Windows adapter.
 type Options struct {
-	DataDir             string
+	// DataDir is used for adapter transaction state (pending network/firewall
+	// rollbacks) and as the working directory for spawned tools when it
+	// exists.
+	DataDir string
+	// AllowPackageInstall enables winget/choco installation. Disabled by
+	// default; installation must still be approved and audited by the core.
 	AllowPackageInstall bool
-	CommandTimeout      time.Duration
+	// CommandTimeout bounds external commands. Zero means 15 seconds.
+	CommandTimeout time.Duration
+	// NetworkRollbackTimeout is the automatic rollback deadline for
+	// NetworkApply when the caller does not confirm. Zero means 2 minutes.
+	NetworkRollbackTimeout time.Duration
+	// FirewallRollbackTimeout is the automatic rollback deadline for
+	// FirewallApply. Zero means 2 minutes.
+	FirewallRollbackTimeout time.Duration
+	// ToolDirs overrides the directories searched for external tools. It
+	// exists for tests; the default is a fixed set of system and package
+	// manager directories.
+	ToolDirs []string
 }
 
-// Adapter is the Windows skeleton implementation of contract.Adapter.
+// Adapter is the Windows implementation of contract.Adapter.
 type Adapter struct {
 	opts Options
+
+	workDir                 string
+	toolDirs                []string
+	stateDir                string
+	allowPackageInstall     bool
+	commandTimeout          time.Duration
+	networkRollbackTimeout  time.Duration
+	firewallRollbackTimeout time.Duration
+
+	adminOnce sync.Once
+	adminVal  bool
+
+	cpuMu   sync.Mutex
+	cpuPrev systemTimes
+	hasCPU  bool
+
+	mu         sync.Mutex
+	netPending map[string]*networkPending
+	fwPending  map[string]*firewallPending
+
+	fwManaged       []contract.FirewallRule
+	fwManagedLoaded bool
+	opSeq           uint64
 }
 
 var _ contract.Adapter = (*Adapter)(nil)
 
-// New constructs the Windows skeleton adapter.
+// New constructs a Windows adapter.
 func New(opts Options) *Adapter {
-	return &Adapter{opts: opts}
+	toolDirs := opts.ToolDirs
+	if len(toolDirs) == 0 {
+		toolDirs = defaultToolDirs()
+	} else {
+		clean := make([]string, 0, len(toolDirs))
+		for _, dir := range toolDirs {
+			if dir == "" || !filepath.IsAbs(dir) {
+				continue
+			}
+			clean = append(clean, filepath.Clean(dir))
+		}
+		toolDirs = clean
+	}
+	workDir := ""
+	if opts.DataDir != "" {
+		if st, err := os.Stat(opts.DataDir); err == nil && st.IsDir() {
+			if abs, err := filepath.Abs(opts.DataDir); err == nil {
+				workDir = abs
+			}
+		}
+	}
+	timeout := opts.CommandTimeout
+	if timeout <= 0 {
+		timeout = defaultCommandTimeout
+	}
+	netTimeout := opts.NetworkRollbackTimeout
+	if netTimeout <= 0 {
+		netTimeout = defaultRollbackTimeout
+	}
+	fwTimeout := opts.FirewallRollbackTimeout
+	if fwTimeout <= 0 {
+		fwTimeout = defaultRollbackTimeout
+	}
+	a := &Adapter{
+		opts:                    opts,
+		workDir:                 workDir,
+		toolDirs:                toolDirs,
+		allowPackageInstall:     opts.AllowPackageInstall,
+		commandTimeout:          timeout,
+		networkRollbackTimeout:  netTimeout,
+		firewallRollbackTimeout: fwTimeout,
+		netPending:              map[string]*networkPending{},
+		fwPending:               map[string]*firewallPending{},
+	}
+	if opts.DataDir != "" {
+		if abs, err := filepath.Abs(opts.DataDir); err == nil {
+			a.stateDir = filepath.Join(abs, "osadapter-windows")
+		}
+	}
+	// Restore pending transaction timers from disk. Failures are ignored: the
+	// in-memory maps remain authoritative for this process.
+	a.loadPendingTransactions()
+	return a
 }
 
-func unsupported(capability string) *errs.Error {
-	return contract.Unsupported(platformName, capability, "not implemented in this build")
+func (a *Adapter) isAdmin() bool {
+	a.adminOnce.Do(func() {
+		a.adminVal = currentProcessElevated()
+	})
+	return a.adminVal
 }
 
-// Identity reports basic Windows identity information.
+// Identity reports the Windows version/build, hostname, architecture and
+// elevation status.
 func (a *Adapter) Identity(ctx context.Context) (contract.OSIdentity, *errs.Error) {
 	if err := ctx.Err(); err != nil {
 		return contract.OSIdentity{}, ctxError(contract.CapIdentity, err)
 	}
 	hostname, _ := os.Hostname()
+	v := readWindowsVersion()
+	version := formatWinVersion(v.major, v.minor, v.build)
 	return contract.OSIdentity{
 		OS:       runtime.GOOS,
 		Distro:   "windows",
-		Version:  "unknown",
+		Version:  version,
 		Arch:     runtime.GOARCH,
 		Hostname: hostname,
-		Kernel:   "unknown",
-		IsAdmin:  false,
+		Kernel:   version,
+		IsAdmin:  a.isAdmin(),
 	}, nil
 }
 
-// Capabilities reports the subset implemented by the skeleton.
+// Capabilities detects the available tools and reports the capability matrix.
 func (a *Adapter) Capabilities(ctx context.Context) (contract.CapabilityReport, *errs.Error) {
 	if err := ctx.Err(); err != nil {
 		return contract.CapabilityReport{}, ctxError(contract.CapIdentity, err)
 	}
 	caps := make(map[string]contract.Capability, len(contract.AllCapabilityKeys()))
-	for _, key := range contract.AllCapabilityKeys() {
-		caps[key] = contract.Capability{Supported: false, Reason: "not implemented in this build"}
+	set := func(key string, supported bool, reason string) {
+		caps[key] = contract.Capability{Supported: supported, Reason: reason}
 	}
+
+	// Linux-only backends are never available.
 	for _, key := range []string{
-		contract.CapIdentity,
+		contract.CapServiceSystemd, contract.CapServiceOpenRC, contract.CapServiceSysV,
+		contract.CapFirewallNftables, contract.CapFirewallIptables,
+		contract.CapFirewallUFW, contract.CapFirewallFirewalld,
+		contract.CapSchedulerCron,
+		contract.CapPackageApt, contract.CapPackageDnf, contract.CapPackageYum,
+		contract.CapPackageApk, contract.CapPackagePacman,
+	} {
+		set(key, false, "not available on windows")
+	}
+
+	// Win32 API backed operations.
+	for _, key := range []string{
+		contract.CapIdentity, contract.CapMetrics, contract.CapDisks,
 		contract.CapFilesystemList, contract.CapFilesystemStat, contract.CapFilesystemRead,
 		contract.CapFilesystemWrite, contract.CapFilesystemMkdir, contract.CapFilesystemDelete,
 		contract.CapFilesystemRename,
-		contract.CapNetworkInterfaces,
+		contract.CapProcessList, contract.CapProcessSignal,
+		contract.CapNetworkInterfaces, contract.CapNetworkRoutes,
 	} {
-		caps[key] = contract.Capability{Supported: true}
+		set(key, true, "")
 	}
+	// Service Control Manager is part of advapi32 and always present.
+	set(contract.CapServiceSC, true, "")
+	set(contract.CapServiceList, true, "")
+	set(contract.CapServiceControl, true, "")
+
+	_, hasNetsh := a.lookTool("netsh.exe")
+	if hasNetsh {
+		set(contract.CapNetworkApply, true, "")
+		set(contract.CapFirewallStatus, true, "")
+		set(contract.CapFirewallApply, true, "")
+	} else {
+		reason := "netsh.exe not found"
+		set(contract.CapNetworkApply, false, reason)
+		set(contract.CapFirewallStatus, false, reason)
+		set(contract.CapFirewallApply, false, reason)
+	}
+
+	_, hasSchtasks := a.lookTool("schtasks.exe")
+	if hasSchtasks {
+		set(contract.CapSchedulerSchtasks, true, "")
+		set(contract.CapSchedulerList, true, "")
+		set(contract.CapSchedulerApply, true, "")
+	} else {
+		set(contract.CapSchedulerSchtasks, false, "schtasks.exe not found")
+		set(contract.CapSchedulerList, false, "schtasks.exe not found")
+		set(contract.CapSchedulerApply, false, "schtasks.exe not found")
+	}
+
+	managers := a.detectPackageManagers()
+	found := map[string]bool{}
+	queryOK := false
+	for _, m := range managers {
+		found[m.Name] = true
+		if m.Name == "winget" || m.Name == "choco" {
+			queryOK = true
+		}
+	}
+	set(contract.CapPackageWinget, found["winget"], toolReason(found["winget"], "winget.exe"))
+	if len(managers) > 0 {
+		set(contract.CapPackageManagers, true, "")
+	} else {
+		set(contract.CapPackageManagers, false, "no supported package manager found (winget, choco, scoop)")
+	}
+	if queryOK {
+		set(contract.CapPackageQuery, true, "")
+	} else {
+		set(contract.CapPackageQuery, false, "winget.exe and choco.exe not found (scoop requires a shell and is not used)")
+	}
+	switch {
+	case !a.allowPackageInstall:
+		set(contract.CapPackageInstall, false, "package installation is disabled (AllowPackageInstall=false)")
+	case found["winget"] || found["choco"]:
+		set(contract.CapPackageInstall, true, "")
+	default:
+		set(contract.CapPackageInstall, false, "winget.exe and choco.exe not found")
+	}
+
+	// Guarantee every canonical key is present even if a new key is added.
+	for _, key := range contract.AllCapabilityKeys() {
+		if _, ok := caps[key]; !ok {
+			set(key, false, "not available on windows")
+		}
+	}
+
+	v := readWindowsVersion()
 	return contract.CapabilityReport{
-		OS:           "windows",
+		OS:           runtime.GOOS,
 		Distro:       "windows",
-		Version:      "unknown",
+		Version:      formatWinVersion(v.major, v.minor, v.build),
 		Arch:         runtime.GOARCH,
 		Capabilities: caps,
 	}, nil
 }
 
-// Metrics is not implemented by the skeleton.
-func (a *Adapter) Metrics(ctx context.Context) (contract.Metrics, *errs.Error) {
-	return contract.Metrics{}, unsupported(contract.CapMetrics)
-}
-
-// Disks is not implemented by the skeleton.
-func (a *Adapter) Disks(ctx context.Context) ([]contract.DiskInfo, *errs.Error) {
-	return nil, unsupported(contract.CapDisks)
-}
-
-func (a *Adapter) ProcessList(ctx context.Context, filter contract.ProcessFilter) ([]contract.ProcessInfo, *errs.Error) {
-	return nil, unsupported(contract.CapProcessList)
-}
-
-func (a *Adapter) ProcessSignal(ctx context.Context, pid int, signal string) *errs.Error {
-	return unsupported(contract.CapProcessSignal)
-}
-
-func (a *Adapter) ServiceList(ctx context.Context) ([]contract.ServiceInfo, *errs.Error) {
-	return nil, unsupported(contract.CapServiceList)
-}
-
-func (a *Adapter) ServiceControl(ctx context.Context, name, action string) *errs.Error {
-	return unsupported(contract.CapServiceControl)
-}
-
-// NetworkRoutes is not implemented by the skeleton.
-func (a *Adapter) NetworkRoutes(ctx context.Context) ([]contract.RouteInfo, *errs.Error) {
-	return nil, unsupported(contract.CapNetworkRoutes)
-}
-
-func (a *Adapter) NetworkApply(ctx context.Context, plan contract.NetworkPlan) (string, *errs.Error) {
-	return "", unsupported(contract.CapNetworkApply)
-}
-
-func (a *Adapter) FirewallStatus(ctx context.Context) (contract.FirewallInfo, *errs.Error) {
-	return contract.FirewallInfo{}, unsupported(contract.CapFirewallStatus)
-}
-
-func (a *Adapter) FirewallApply(ctx context.Context, rules contract.FirewallRuleset) (string, *errs.Error) {
-	return "", unsupported(contract.CapFirewallApply)
-}
-
-func (a *Adapter) SchedulerList(ctx context.Context) ([]contract.ScheduledTask, *errs.Error) {
-	return nil, unsupported(contract.CapSchedulerList)
-}
-
-func (a *Adapter) SchedulerApply(ctx context.Context, task contract.ScheduledTask) *errs.Error {
-	return unsupported(contract.CapSchedulerApply)
-}
-
-func (a *Adapter) PackageManagers(ctx context.Context) ([]contract.PackageManager, *errs.Error) {
-	return nil, unsupported(contract.CapPackageManagers)
-}
-
-func (a *Adapter) PackageQuery(ctx context.Context, name string) (contract.PackageInfo, *errs.Error) {
-	return contract.PackageInfo{}, unsupported(contract.CapPackageQuery)
-}
-
-func (a *Adapter) PackageInstall(ctx context.Context, name string) (string, *errs.Error) {
-	return "", unsupported(contract.CapPackageInstall)
+func toolReason(found bool, tool string) string {
+	if found {
+		return ""
+	}
+	return tool + " not found"
 }
 
 func ctxError(capability string, err error) *errs.Error {
-	if err == context.DeadlineExceeded {
+	if errors.Is(err, context.DeadlineExceeded) {
 		e := errs.New(errs.TaskTimeout, capability+" timed out")
 		e.Platform = platformName
 		e.Retryable = true

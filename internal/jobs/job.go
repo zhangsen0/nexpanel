@@ -28,6 +28,9 @@ const (
 	// DefaultMaxRetries is the default number of retries after a retryable
 	// failure or an interrupted (RUNNING at crash) job.
 	DefaultMaxRetries = 3
+	// DefaultScheduleTick is the default interval at which the scheduler
+	// checks for due recurring jobs.
+	DefaultScheduleTick = 100 * time.Millisecond
 
 	// HardMaxWorkers is the hard upper bound for configured workers.
 	HardMaxWorkers = 32
@@ -88,6 +91,13 @@ type Job struct {
 	LogSize    int64           `json:"log_size"`
 	ErrorCode  string          `json:"error_code,omitempty"`
 	RetryCount int             `json:"retry_count"`
+	// Schedule is the recurring schedule expression for scheduled jobs and is
+	// empty for one-off jobs.
+	Schedule string `json:"schedule,omitempty"`
+	// NextRunAt is the next scheduled occurrence. It is zero for one-off jobs,
+	// for a scheduled job that is currently enqueued/running, and for
+	// cancelled jobs.
+	NextRunAt time.Time `json:"next_run_at,omitzero"`
 }
 
 // Handler executes a job. The *Job passed to the handler is a snapshot for
@@ -111,6 +121,9 @@ type Spec struct {
 	Handler   string          `json:"handler"`
 	Args      json.RawMessage `json:"args,omitempty"`
 	RequestID string          `json:"request_id,omitempty"`
+	// Schedule optionally makes the job recurring. Empty means run once
+	// immediately (the historical behavior).
+	Schedule string `json:"schedule,omitempty"`
 }
 
 // Options controls a Manager.
@@ -130,6 +143,9 @@ type Options struct {
 	// MaxRetries bounds retries and restart recovery attempts (default
 	// DefaultMaxRetries).
 	MaxRetries int
+	// ScheduleTick is the scheduler scan interval (default
+	// DefaultScheduleTick, minimum 1ms). It does not affect one-off jobs.
+	ScheduleTick time.Duration
 }
 
 // Resolve fills defaults and clamps hard limits.
@@ -160,6 +176,12 @@ func (o Options) Resolve() Options {
 	}
 	if o.MaxRetries <= 0 {
 		o.MaxRetries = DefaultMaxRetries
+	}
+	if o.ScheduleTick <= 0 {
+		o.ScheduleTick = DefaultScheduleTick
+	}
+	if o.ScheduleTick < time.Millisecond {
+		o.ScheduleTick = time.Millisecond
 	}
 	return o
 }

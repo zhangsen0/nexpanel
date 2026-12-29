@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"runtime"
+	"strings"
 	"sync"
 	"time"
 
@@ -126,6 +127,7 @@ func New(ctx context.Context, cfg config.Config, opts Options) (*App, error) {
 		return nil, err
 	}
 	app.Plugins = pm
+	app.restoreJobHandlers()
 	ms, err := NewMarketService(cfg, st, pm, config.Version, platform, log)
 	if err != nil {
 		log.Close()
@@ -190,9 +192,6 @@ func (a *App) enqueueJob(ctx context.Context, rc hostapi.RequestContext, handler
 	if handler == "" || len(handler) > 128 {
 		return "", errs.Invalid("handler 无效")
 	}
-	if schedule != "" {
-		return "", errs.New(errs.Unsupported, "当前版本仅支持立即执行的任务；定时表达式暂未启用")
-	}
 	if a.Jobs == nil {
 		return "", errs.New(errs.Unsupported, "任务系统不可用")
 	}
@@ -203,49 +202,87 @@ func (a *App) enqueueJob(ctx context.Context, rc hostapi.RequestContext, handler
 	// Register a namespaced handler so two plugins may use the same handler
 	// name without replacing each other.
 	name := "plugin:" + rc.PluginID + ":" + handler
-	a.jobMu.Lock()
-	if !a.jobHandlers[name] {
-		registerErr := a.Jobs.Register(name, func(jctx context.Context, job *jobs.Job, rt jobs.Runtime) error {
-			user, uerr := a.Auth.GetUser(job.UserID)
-			if uerr != nil || user.Disabled {
-				return errors.New("job owner is no longer available")
-			}
-			var jargs map[string]any
-			if len(job.Args) > 0 {
-				if err := json.Unmarshal(job.Args, &jargs); err != nil {
-					return errs.Invalid("任务参数损坏")
-				}
-			}
-			if jargs == nil {
-				jargs = map[string]any{}
-			}
-			rt.Log("info", "invoking plugin handler")
-			if _, e := a.Plugins.Invoke(jctx, user.User, job.RequestID, job.PluginID, handler, jargs); e != nil {
-				rt.Log("error", e.Message)
-				return e
-			}
-			rt.Progress(100)
-			return nil
-		}, rc.PluginID)
-		if registerErr != nil {
-			a.jobMu.Unlock()
-			return "", errs.Wrap(registerErr)
-		}
-		a.jobHandlers[name] = true
+	if registerErr := a.ensureJobHandler(rc.PluginID, handler); registerErr != nil {
+		return "", registerErr
 	}
-	a.jobMu.Unlock()
 	raw, err := json.Marshal(args)
 	if err != nil {
 		return "", errs.Invalid("任务参数无法编码")
 	}
 	job, err := a.Jobs.Submit(jobs.Spec{
 		PluginID: rc.PluginID, UserID: rc.UserID, Handler: name,
-		Args: json.RawMessage(raw), RequestID: rc.RequestID,
+		Args: json.RawMessage(raw), RequestID: rc.RequestID, Schedule: schedule,
 	})
 	if err != nil {
 		return "", errs.Wrap(err)
 	}
 	return job.ID, nil
+}
+
+// ensureJobHandler registers the namespaced job handler for a plugin handler
+// entrypoint once per process. Recurring jobs are persisted by handler name so
+// the same registration is reused after a restart.
+func (a *App) ensureJobHandler(pluginID, handler string) *errs.Error {
+	name := "plugin:" + pluginID + ":" + handler
+	a.jobMu.Lock()
+	defer a.jobMu.Unlock()
+	if a.jobHandlers[name] {
+		return nil
+	}
+	registerErr := a.Jobs.Register(name, func(jctx context.Context, job *jobs.Job, rt jobs.Runtime) error {
+		user, uerr := a.Auth.GetUser(job.UserID)
+		if uerr != nil || user.Disabled {
+			return errors.New("job owner is no longer available")
+		}
+		var jargs map[string]any
+		if len(job.Args) > 0 {
+			if err := json.Unmarshal(job.Args, &jargs); err != nil {
+				return errs.Invalid("任务参数损坏")
+			}
+		}
+		if jargs == nil {
+			jargs = map[string]any{}
+		}
+		rt.Log("info", "invoking plugin handler")
+		if _, e := a.Plugins.Invoke(jctx, user.User, job.RequestID, job.PluginID, handler, jargs); e != nil {
+			rt.Log("error", e.Message)
+			return e
+		}
+		rt.Progress(100)
+		return nil
+	}, pluginID)
+	if registerErr != nil {
+		return errs.Wrap(registerErr)
+	}
+	a.jobHandlers[name] = true
+	return nil
+}
+
+// restoreJobHandlers re-registers plugin job handlers found in persisted jobs
+// (including recurring scheduler jobs) before workers start, so restored jobs
+// can execute without waiting for the plugin to enqueue another task.
+func (a *App) restoreJobHandlers() {
+	if a.Jobs == nil || a.Plugins == nil {
+		return
+	}
+	list, err := a.Jobs.List(1000)
+	if err != nil {
+		return
+	}
+	for _, job := range list {
+		if job.PluginID == "" {
+			continue
+		}
+		prefix := "plugin:" + job.PluginID + ":"
+		if !strings.HasPrefix(job.Handler, prefix) {
+			continue
+		}
+		handler := strings.TrimPrefix(job.Handler, prefix)
+		if handler == "" {
+			continue
+		}
+		_ = a.ensureJobHandler(job.PluginID, handler)
+	}
 }
 
 func (a *App) publishPluginEvent(rc hostapi.RequestContext, topic string, payload any) *errs.Error {

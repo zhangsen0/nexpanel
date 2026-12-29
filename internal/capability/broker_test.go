@@ -1,0 +1,366 @@
+package capability
+
+import (
+	"context"
+	"reflect"
+	"testing"
+
+	"github.com/zhangsen0/nexpanel/internal/errs"
+	"github.com/zhangsen0/nexpanel/internal/osadapter"
+	"github.com/zhangsen0/nexpanel/internal/osadapter/mock"
+	"github.com/zhangsen0/nexpanel/internal/rbac"
+)
+
+func newTestBroker(t *testing.T) (*Broker, *mock.Adapter) {
+	t.Helper()
+	a := mock.New(mock.Options{Profile: "linux-debian"})
+	t.Cleanup(func() { _ = a.Close() })
+	return &Broker{Adapter: a}, a
+}
+
+func capSet(caps ...string) map[string]bool {
+	out := make(map[string]bool, len(caps))
+	for _, c := range caps {
+		out[c] = true
+	}
+	return out
+}
+
+func brokerContext(userCaps, approvedCaps []string) Context {
+	return Context{
+		PluginID:     "test.plugin",
+		PluginVer:    "1.0.0",
+		UserID:       "user-1",
+		Role:         rbac.RoleOwner,
+		RequestID:    "req-1",
+		Capabilities: capSet(userCaps...),
+		ApprovedCaps: capSet(approvedCaps...),
+	}
+}
+
+func authorized(capability string) Context {
+	return brokerContext([]string{capability}, []string{capability})
+}
+
+func TestBrokerDiskAndScheduler(t *testing.T) {
+	b, a := newTestBroker(t)
+	ctx := context.Background()
+
+	// Disk read.
+	res, e := b.Invoke(ctx, authorized("system.disk.read"), "system.disk.read", "list", nil)
+	if e != nil {
+		t.Fatalf("disk read: %v", e)
+	}
+	disks, ok := res.([]osadapter.DiskInfo)
+	if !ok || len(disks) == 0 {
+		t.Fatalf("disk read = %#v, want non-empty []DiskInfo", res)
+	}
+	if _, e := b.Invoke(ctx, authorized("system.disk.read"), "system.disk.read", "bogus", nil); e == nil || e.Code != errs.InvalidArgument {
+		t.Fatalf("disk read invalid operation = %v, want INVALID_ARGUMENT", e)
+	}
+
+	// Scheduler read.
+	res, e = b.Invoke(ctx, authorized("system.scheduler.read"), "system.scheduler.read", "list", nil)
+	if e != nil {
+		t.Fatalf("scheduler read: %v", e)
+	}
+	tasks, ok := res.([]osadapter.ScheduledTask)
+	if !ok || len(tasks) == 0 {
+		t.Fatalf("scheduler read = %#v, want non-empty []ScheduledTask", res)
+	}
+	if _, e := b.Invoke(ctx, authorized("system.scheduler.read"), "system.scheduler.read", "bogus", nil); e == nil || e.Code != errs.InvalidArgument {
+		t.Fatalf("scheduler read invalid operation = %v, want INVALID_ARGUMENT", e)
+	}
+
+	// Scheduler apply decodes args["task"] and returns {ok:true}.
+	task := map[string]any{
+		"id":       "broker-cleanup",
+		"name":     "broker cleanup",
+		"schedule": "0 2 * * *",
+		"command":  "/usr/local/bin/cleanup",
+		"enabled":  true,
+	}
+	res, e = b.Invoke(ctx, authorized("system.scheduler.apply"), "system.scheduler.apply", "apply", map[string]any{"task": task})
+	if e != nil {
+		t.Fatalf("scheduler apply: %v", e)
+	}
+	out, ok := res.(map[string]any)
+	if !ok || out["ok"] != true {
+		t.Fatalf("scheduler apply result = %#v, want {ok:true}", res)
+	}
+	listed, e := a.SchedulerList(ctx)
+	if e != nil {
+		t.Fatal(e)
+	}
+	found := false
+	for _, item := range listed {
+		if item.ID == "broker-cleanup" && item.Name == "broker cleanup" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("scheduler task missing after apply: %+v", listed)
+	}
+	if _, e := b.Invoke(ctx, authorized("system.scheduler.apply"), "system.scheduler.apply", "apply", nil); e == nil || e.Code != errs.InvalidArgument {
+		t.Fatalf("scheduler apply missing task = %v, want INVALID_ARGUMENT", e)
+	}
+	if _, e := b.Invoke(ctx, authorized("system.scheduler.apply"), "system.scheduler.apply", "bogus", map[string]any{"task": task}); e == nil || e.Code != errs.InvalidArgument {
+		t.Fatalf("scheduler apply invalid operation = %v, want INVALID_ARGUMENT", e)
+	}
+}
+
+func TestBrokerNetworkTransaction(t *testing.T) {
+	b, a := newTestBroker(t)
+	ctx := context.Background()
+	sc := authorized("system.network.apply")
+
+	beforeIfaces, e := a.NetworkInterfaces(ctx)
+	if e != nil {
+		t.Fatal(e)
+	}
+	beforeRoutes, e := a.NetworkRoutes(ctx)
+	if e != nil {
+		t.Fatal(e)
+	}
+	plan := map[string]any{
+		"interface": "eth0",
+		"addresses": []string{"10.0.2.50/24"},
+		"gateway":   "10.0.2.1",
+		"mtu":       1400,
+	}
+
+	res, e := b.Invoke(ctx, sc, "system.network.apply", "apply", map[string]any{"plan": plan})
+	if e != nil {
+		t.Fatalf("network apply: %v", e)
+	}
+	opID, ok := res.(string)
+	if !ok || opID == "" {
+		t.Fatalf("network apply result = %#v, want operation id string", res)
+	}
+	changedIfaces, _ := a.NetworkInterfaces(ctx)
+	if reflect.DeepEqual(changedIfaces, beforeIfaces) {
+		t.Fatal("network apply did not change adapter state")
+	}
+
+	// Rollback restores both interfaces and routes.
+	res, e = b.Invoke(ctx, sc, "system.network.apply", "rollback", map[string]any{"operation_id": opID})
+	if e != nil {
+		t.Fatalf("network rollback: %v", e)
+	}
+	if out, ok := res.(map[string]any); !ok || out["ok"] != true {
+		t.Fatalf("network rollback result = %#v, want {ok:true}", res)
+	}
+	restoredIfaces, _ := a.NetworkInterfaces(ctx)
+	restoredRoutes, _ := a.NetworkRoutes(ctx)
+	if !reflect.DeepEqual(restoredIfaces, beforeIfaces) || !reflect.DeepEqual(restoredRoutes, beforeRoutes) {
+		t.Fatalf("network state after rollback = %+v / %+v, want %+v / %+v", restoredIfaces, restoredRoutes, beforeIfaces, beforeRoutes)
+	}
+	if _, e := b.Invoke(ctx, sc, "system.network.apply", "rollback", map[string]any{"operation_id": opID}); e == nil || e.Code != errs.NotFound {
+		t.Fatalf("rollback of closed operation = %v, want NOT_FOUND", e)
+	}
+
+	// A second apply can be confirmed, and confirmation is terminal.
+	res, e = b.Invoke(ctx, sc, "system.network.apply", "apply", map[string]any{"plan": plan})
+	if e != nil {
+		t.Fatalf("second network apply: %v", e)
+	}
+	opID, _ = res.(string)
+	res, e = b.Invoke(ctx, sc, "system.network.apply", "confirm", map[string]any{"operation_id": opID})
+	if e != nil {
+		t.Fatalf("network confirm: %v", e)
+	}
+	if out, ok := res.(map[string]any); !ok || out["ok"] != true {
+		t.Fatalf("network confirm result = %#v, want {ok:true}", res)
+	}
+	committed, _ := a.NetworkInterfaces(ctx)
+	if reflect.DeepEqual(committed, beforeIfaces) {
+		t.Fatal("network confirm reverted adapter state")
+	}
+	if _, e := b.Invoke(ctx, sc, "system.network.apply", "confirm", map[string]any{"operation_id": opID}); e == nil || e.Code != errs.NotFound {
+		t.Fatalf("second confirm = %v, want NOT_FOUND", e)
+	}
+
+	// Argument validation.
+	if _, e := b.Invoke(ctx, sc, "system.network.apply", "confirm", map[string]any{}); e == nil || e.Code != errs.InvalidArgument {
+		t.Fatalf("confirm without operation_id = %v, want INVALID_ARGUMENT", e)
+	}
+	if _, e := b.Invoke(ctx, sc, "system.network.apply", "rollback", map[string]any{"operation_id": "  "}); e == nil || e.Code != errs.InvalidArgument {
+		t.Fatalf("rollback blank operation_id = %v, want INVALID_ARGUMENT", e)
+	}
+	if _, e := b.Invoke(ctx, sc, "system.network.apply", "bogus", map[string]any{"operation_id": opID}); e == nil || e.Code != errs.InvalidArgument {
+		t.Fatalf("invalid network operation = %v, want INVALID_ARGUMENT", e)
+	}
+	if _, e := b.Invoke(ctx, sc, "system.network.apply", "apply", nil); e == nil || e.Code != errs.InvalidArgument {
+		t.Fatalf("apply without plan = %v, want INVALID_ARGUMENT", e)
+	}
+	if _, e := b.Invoke(ctx, sc, "system.network.apply", "confirm", map[string]any{"operation_id": "network.apply:eth0:999"}); e == nil || e.Code != errs.NotFound {
+		t.Fatalf("unknown operation id = %v, want NOT_FOUND", e)
+	}
+}
+
+func TestBrokerFirewallTransaction(t *testing.T) {
+	b, a := newTestBroker(t)
+	ctx := context.Background()
+	sc := authorized("system.firewall.apply")
+
+	before, e := a.FirewallStatus(ctx)
+	if e != nil {
+		t.Fatal(e)
+	}
+
+	applyArgs := map[string]any{"rules": []map[string]any{
+		{"action": "allow", "protocol": "tcp", "port": "443", "source": "any"},
+		{"action": "deny", "protocol": "udp", "port": "53", "source": "10.0.0.0/8"},
+	}}
+	res, e := b.Invoke(ctx, sc, "system.firewall.apply", "apply", applyArgs)
+	if e != nil {
+		t.Fatalf("firewall apply: %v", e)
+	}
+	opID, ok := res.(string)
+	if !ok || opID == "" {
+		t.Fatalf("firewall apply result = %#v, want operation id string", res)
+	}
+	changed, _ := a.FirewallStatus(ctx)
+	if len(changed.Rules) != 2 {
+		t.Fatalf("firewall rules after apply = %d, want 2", len(changed.Rules))
+	}
+
+	// Rollback restores the prior rules and enabled status.
+	res, e = b.Invoke(ctx, sc, "system.firewall.apply", "rollback", map[string]any{"operation_id": opID})
+	if e != nil {
+		t.Fatalf("firewall rollback: %v", e)
+	}
+	if out, ok := res.(map[string]any); !ok || out["ok"] != true {
+		t.Fatalf("firewall rollback result = %#v, want {ok:true}", res)
+	}
+	restored, _ := a.FirewallStatus(ctx)
+	if !reflect.DeepEqual(restored, before) {
+		t.Fatalf("firewall status after rollback = %+v, want %+v", restored, before)
+	}
+
+	// The legacy nested ruleset shape is also accepted.
+	res, e = b.Invoke(ctx, sc, "system.firewall.apply", "apply", map[string]any{
+		"rules": map[string]any{"rules": []map[string]any{
+			{"action": "allow", "protocol": "tcp", "port": "22", "source": "any"},
+		}},
+	})
+	if e != nil {
+		t.Fatalf("nested firewall apply: %v", e)
+	}
+	opID, _ = res.(string)
+	if _, e := b.Invoke(ctx, sc, "system.firewall.apply", "rollback", map[string]any{"operation_id": opID}); e != nil {
+		t.Fatalf("nested firewall rollback: %v", e)
+	}
+
+	// An empty ruleset can be confirmed, which disables the firewall.
+	res, e = b.Invoke(ctx, sc, "system.firewall.apply", "apply", map[string]any{"rules": []any{}})
+	if e != nil {
+		t.Fatalf("second firewall apply: %v", e)
+	}
+	opID, _ = res.(string)
+	if _, e := b.Invoke(ctx, sc, "system.firewall.apply", "confirm", map[string]any{"operation_id": opID}); e != nil {
+		t.Fatalf("firewall confirm: %v", e)
+	}
+	committed, _ := a.FirewallStatus(ctx)
+	if committed.Enabled || len(committed.Rules) != 0 {
+		t.Fatalf("firewall after confirm = %+v, want disabled with no rules", committed)
+	}
+	if _, e := b.Invoke(ctx, sc, "system.firewall.apply", "confirm", map[string]any{"operation_id": opID}); e == nil || e.Code != errs.NotFound {
+		t.Fatalf("second firewall confirm = %v, want NOT_FOUND", e)
+	}
+
+	// Argument validation.
+	if _, e := b.Invoke(ctx, sc, "system.firewall.apply", "confirm", map[string]any{}); e == nil || e.Code != errs.InvalidArgument {
+		t.Fatalf("firewall confirm without operation_id = %v, want INVALID_ARGUMENT", e)
+	}
+	if _, e := b.Invoke(ctx, sc, "system.firewall.apply", "rollback", map[string]any{}); e == nil || e.Code != errs.InvalidArgument {
+		t.Fatalf("firewall rollback without operation_id = %v, want INVALID_ARGUMENT", e)
+	}
+	if _, e := b.Invoke(ctx, sc, "system.firewall.apply", "bogus", map[string]any{}); e == nil || e.Code != errs.InvalidArgument {
+		t.Fatalf("invalid firewall operation = %v, want INVALID_ARGUMENT", e)
+	}
+	if _, e := b.Invoke(ctx, sc, "system.firewall.apply", "apply", nil); e == nil || e.Code != errs.InvalidArgument {
+		t.Fatalf("firewall apply without rules = %v, want INVALID_ARGUMENT", e)
+	}
+	if _, e := b.Invoke(ctx, sc, "system.firewall.apply", "confirm", map[string]any{"operation_id": "firewall.apply:ufw:999"}); e == nil || e.Code != errs.NotFound {
+		t.Fatalf("unknown firewall operation id = %v, want NOT_FOUND", e)
+	}
+}
+
+func TestBrokerAuthorization(t *testing.T) {
+	b, _ := newTestBroker(t)
+	ctx := context.Background()
+
+	// Unknown capability.
+	if _, e := b.Invoke(ctx, brokerContext(
+		[]string{"system.unknown.read"}, []string{"system.unknown.read"},
+	), "system.unknown.read", "list", nil); e == nil || e.Code != errs.CapabilityDenied {
+		t.Fatalf("unknown capability = %v, want CAPABILITY_DENIED", e)
+	}
+
+	newCaps := []string{"system.disk.read", "system.scheduler.read", "system.scheduler.apply", "system.network.apply", "system.firewall.apply"}
+	for _, capability := range newCaps {
+		// Declared by the plugin but not approved by an administrator.
+		if _, e := b.Invoke(ctx, brokerContext([]string{capability}, nil), capability, "", nil); e == nil || e.Code != errs.CapabilityDenied {
+			t.Errorf("%s without plugin approval = %v, want CAPABILITY_DENIED", capability, e)
+		}
+		// Approved for the plugin but not granted to the current user.
+		if _, e := b.Invoke(ctx, brokerContext(nil, []string{capability}), capability, "", nil); e == nil || e.Code != errs.PermissionDenied {
+			t.Errorf("%s without user capability = %v, want PERMISSION_DENIED", capability, e)
+		}
+	}
+
+	// Denials are re-evaluated on every call, not cached at load time.
+	sc := authorized("system.network.apply")
+	if _, e := b.Invoke(ctx, sc, "system.network.apply", "", nil); e == nil || e.Code != errs.InvalidArgument {
+		t.Fatalf("authorized call should reach argument validation, got %v", e)
+	}
+	sc.ApprovedCaps = capSet()
+	if _, e := b.Invoke(ctx, sc, "system.network.apply", "", nil); e == nil || e.Code != errs.CapabilityDenied {
+		t.Fatalf("revoked plugin approval = %v, want CAPABILITY_DENIED", e)
+	}
+	sc = authorized("system.disk.read")
+	sc.Capabilities = capSet()
+	if _, e := b.Invoke(ctx, sc, "system.disk.read", "list", nil); e == nil || e.Code != errs.PermissionDenied {
+		t.Fatalf("revoked user capability = %v, want PERMISSION_DENIED", e)
+	}
+
+	// No adapter => UNSUPPORTED.
+	noAdapter := &Broker{}
+	if _, e := noAdapter.Invoke(ctx, authorized("system.disk.read"), "system.disk.read", "list", nil); e == nil || e.Code != errs.Unsupported {
+		t.Fatalf("missing adapter = %v, want UNSUPPORTED", e)
+	}
+}
+
+func TestRBACNewCapabilities(t *testing.T) {
+	for _, capability := range []string{"system.disk.read", "system.scheduler.read", "system.scheduler.apply"} {
+		if !rbac.IsKnown(capability) {
+			t.Errorf("RBAC does not know %s", capability)
+		}
+	}
+	has := func(capability string, list []string) bool {
+		for _, item := range list {
+			if item == capability {
+				return true
+			}
+		}
+		return false
+	}
+	readonly := rbac.RoleCapabilities(rbac.RoleReadOnly)
+	if !has("system.disk.read", readonly) || !has("system.scheduler.read", readonly) {
+		t.Errorf("readonly role should include disk and scheduler reads: %v", readonly)
+	}
+	if has("system.scheduler.apply", readonly) {
+		t.Errorf("readonly role must not include scheduler apply: %v", readonly)
+	}
+	admin := rbac.RoleCapabilities(rbac.RoleAdmin)
+	if !has("system.scheduler.apply", admin) || !has("system.disk.read", admin) {
+		t.Errorf("admin role should include scheduler apply and disk read: %v", admin)
+	}
+	owner := rbac.RoleCapabilities(rbac.RoleOwner)
+	for _, capability := range []string{"system.disk.read", "system.scheduler.read", "system.scheduler.apply"} {
+		if !has(capability, owner) {
+			t.Errorf("owner role missing %s", capability)
+		}
+	}
+}

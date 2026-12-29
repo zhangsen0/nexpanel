@@ -108,14 +108,17 @@ Capability operations are deliberately structured:
 |---|---|
 | system.info.read | `identity` |
 | system.metrics.read | `metrics {}` |
+| system.disk.read | `list {}` |
 | system.process.read | `list {query,limit}` |
 | system.process.signal | `signal {pid,signal}` |
 | system.service.read | `list {}` |
 | system.service.control | `control {name,action}` |
 | system.network.read | `interfaces {}`, `routes {}` |
-| system.network.apply | `apply {plan}` (transaction + confirmation) |
+| system.network.apply | `apply {plan}`, `confirm {operation_id}`, `rollback {operation_id}` (transaction + confirmation) |
 | system.firewall.read | `status {}` |
-| system.firewall.apply | `apply {rules}` (transaction + confirmation) |
+| system.firewall.apply | `apply {rules}`, `confirm {operation_id}`, `rollback {operation_id}` (transaction + confirmation) |
+| system.scheduler.read | `list {}` |
+| system.scheduler.apply | `apply {task}` |
 | package.query | `query {name}` |
 | package.install | `install {name}` |
 | filesystem.list | `list {path}` |
@@ -135,6 +138,20 @@ Capability operations are deliberately structured:
 | update.read | `check {}` |
 | update.apply | `apply {version}` |
 
+Network and firewall changes are transactional. `apply` snapshots the prior
+interface/route or firewall rule state and returns an opaque `operation_id`
+while the change is pending. `confirm {operation_id}` commits and discards the
+snapshot; `rollback {operation_id}` restores it. Confirm or rollback of an
+unknown, expired, already-confirmed or already-rolled-back id returns
+`NOT_FOUND`; a missing or blank `operation_id`, an unknown operation name and
+a malformed payload return `INVALID_ARGUMENT`. If a pending network or firewall
+change is not confirmed before its rollback deadline, the adapter restores its
+snapshot automatically (the default is 120 seconds on Linux and 2 minutes on
+Windows, configurable through adapter options). The core provides the
+approval/audit boundary and confirm/rollback calls; it does not run an
+automatic connectivity probe. Every operation re-checks the current user's
+capability and the plugin's approved capabilities.
+
 Filesystem capabilities additionally require an administrator-approved root
 list. The default root list is empty for third-party plugins; builtin
 `core.file-manager` gets a configured root (default `/` on Linux). Paths are
@@ -149,6 +166,31 @@ a Windows skeleton (`internal/osadapter/windows`) and a deterministic Mock
 reason. The adapter layer never accepts shell strings: external commands use
 an internal allowlist, explicit argv and `exec.CommandContext` with timeout and
 bounded output.
+
+The contract also exposes the transactional and scheduler operations:
+
+```text
+NetworkApply(ctx, plan) -> (operation_id, error)
+NetworkConfirm(ctx, operation_id) -> error
+NetworkRollback(ctx, operation_id) -> error
+FirewallApply(ctx, ruleset) -> (operation_id, error)
+FirewallConfirm(ctx, operation_id) -> error
+FirewallRollback(ctx, operation_id) -> error
+SchedulerList(ctx) -> []ScheduledTask
+SchedulerApply(ctx, task) -> error
+```
+
+`NetworkApply` captures the prior interface and route state and registers a
+pending operation under the returned deterministic `operation_id`;
+`NetworkConfirm` commits the change and drops the pending entry;
+`NetworkRollback` restores the snapshot and drops the entry.
+`FirewallApply`, `FirewallConfirm` and `FirewallRollback` apply the same
+semantics to the firewall enabled status and rule set. Confirm or rollback of
+an unknown, expired, already-confirmed or already-rolled-back operation id
+returns `NOT_FOUND`. Adapters that cannot guarantee probe/rollback report
+`UNSUPPORTED` for these mutations instead of pretending to change the host;
+the mock adapter implements the full lifecycle deterministically for tests and
+the SDK development host.
 
 ## 5. Storage
 

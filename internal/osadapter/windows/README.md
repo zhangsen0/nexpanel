@@ -1,46 +1,236 @@
-# Windows Adapter (Skeleton)
+# Windows OS Adapter
 
-`windows` is a safe skeleton implementation of `contract.Adapter` with
-`//go:build windows`. It uses only the Go standard library (no
-`golang.org/x/sys` and no CGO), compiles for `GOOS=windows GOARCH=amd64`, and
-reports `UNSUPPORTED` with a clear reason for everything not yet implemented.
-It is not a full Windows management layer; it exists so the panel builds and
-degrades gracefully on Windows while native support is added.
+`windows` implements the full frozen `contract.Adapter` for 64-bit Windows
+(`windows/amd64`; the same 64-bit layout is used on `windows/arm64`). It uses
+only the Go standard library: Win32 APIs through `syscall.NewLazyDLL` plus a
+small, strictly allowlisted set of built-in executables invoked with explicit
+argv through `exec.CommandContext`. No CGO, no `golang.org/x/sys`, no
+PowerShell, no `cmd /c` and no shell strings are used. Inputs that cannot be
+performed safely or whose tool is missing return `UNSUPPORTED`; raw command
+output is never returned through the stable error contract.
 
-## Supported
+## Construction
 
-* **Identity** — OS `windows`, distro `windows`, version `unknown`, runtime
-  arch, hostname. `IsAdmin` is not detected yet (always false).
-* **Filesystem** — list, lstat-style stat (symlinks reported with target),
-  range read (max 4 MiB), atomic write (temp file → fsync → rename; mode 0
-  preserves an existing file's read-only bits, otherwise defaults to 0644),
-  single-directory mkdir, delete (recursive guarded against volume roots),
-  rename. Paths are cleaned; relative paths are rooted at `Options.DataDir`
-  when set, otherwise rejected. ACLs are intentionally not mapped to POSIX
-  owner/group.
-* **Network interfaces** — via `net.Interfaces` (MAC, up, MTU, addresses).
-  Byte counters are zero because they require a Win32 API call.
+```go
+windows.New(windows.Options{
+    DataDir:                  dir,   // transaction state + tool cwd
+    AllowPackageInstall:      false, // enable winget/choco install
+    CommandTimeout:           15*time.Second,
+    NetworkRollbackTimeout:   2*time.Minute,
+    FirewallRollbackTimeout:  2*time.Minute,
+    ToolDirs:                 nil,   // tests only; default fixed system dirs
+})
+```
 
-## Unsupported (return UNSUPPORTED, capabilities false)
+`osadapter.New` passes `DataDir`, `AllowPackageInstall` and `CommandTimeout`
+and therefore uses the default 2 minute rollback timers. The rollback
+timeouts and `ToolDirs` are available when constructing the Windows adapter
+directly. All other packages are unchanged.
 
-Metrics, disks, processes (list/signal), services, routes, network apply,
-firewall status/apply, scheduler list/apply, package managers/query/install.
-Reasons are `"not implemented in this build"`. `NetworkApply`/`FirewallApply`
-would additionally require the core transaction coordinator.
+Tools are resolved only from a fixed directory allowlist (the Windows system
+directory, `chocolatey\bin`, the `winget` WindowsApps alias directory and the
+scoop shim directories). Child processes get a minimal whitelisted
+environment (`SystemRoot`, `windir`, `SystemDrive`, `PATH` built from the tool
+directories, `TEMP`/`TMP`, profile/program locations, architecture variables);
+service secrets and plugin configuration are not inherited. Output is bounded
+to 256 KiB per stream and each command has a timeout and context cancellation.
+On timeout the command process is killed. `WaitDelay` bounds pipe teardown.
 
-## Compile check
+## Capabilities
+
+Every canonical key in `contract.AllCapabilityKeys()` is reported. Linux-only
+backend keys (`service.systemd`, `service.openrc`, `service.sysv`,
+`firewall.nftables`, `firewall.iptables`, `firewall.ufw`,
+`firewall.firewalld`, `scheduler.cron`, `package.apt`, `package.dnf`,
+`package.yum`, `package.apk`, `package.pacman`) are reported unsupported with
+reason `not available on windows`.
+
+| Capability | Backend | Notes |
+|---|---|---|
+| `system.identity` | registry `CurrentVersion` + `GetTokenInformation(TokenElevation)` | Version/kernel are `major.minor.build`; `IsAdmin` means the current token is elevated, not merely a member of Administrators. |
+| `system.metrics` | `GetSystemTimes`, `GlobalMemoryStatusEx`, `GetTickCount64`, `GetIfTable`, Toolhelp | CPU percent is the lifetime delta between consecutive calls (first call is 0). Windows has no load average, so `load1/5/15` are always 0. Network counters are the 32-bit MIB_IFROW totals and can wrap at 4 GiB. |
+| `system.disks` | `GetLogicalDriveStringsW`, `GetDriveTypeW`, `GetDiskFreeSpaceExW`, `GetVolumeInformationW` | Fixed and removable drives only; not-ready media/network drives are skipped. |
+| `filesystem.*` | Go `os` | Existing implementation kept: paths cleaned, relative paths rooted at `DataDir`, atomic writes, symlink write refusal, delete guarded against volume roots, reads capped at 4 MiB. Windows ACLs are not mapped to POSIX modes/owner/group. |
+| `process.list` | Toolhelp snapshot, `GetProcessTimes`, `GetProcessMemoryInfo`, token owner lookup, `NtQueryInformationProcess(ProcessCommandLineInformation)` | Best effort per process: protected processes report zeros/empty user or command and fall back to the image path. State is always `running`. |
+| `process.signal` | `TerminateProcess` | Only `KILL` and `TERM` (optionally prefixed with `SIG`); both terminate. Other signals return `UNSUPPORTED`. PIDs 0-4 are protected. |
+| `service.list` / `service.control` / `service.sc` | Service Control Manager (`advapi32`, no `sc.exe`) | Locale-independent `EnumServicesStatusExW`. Control actions: `start`, `stop`, `restart`, `reload` (sends `SERVICE_CONTROL_PARAMCHANGE`; a service that does not accept it returns `UNSUPPORTED`). Mutations require an elevated process. Name grammar is allowlisted. |
+| `network.interfaces` | `net.Interfaces` + `GetIfTable` | MAC, up, MTU, addresses and octet counters. |
+| `network.routes` | `GetIpForwardTable2` | IPv4 and IPv6 routes as CIDR, gateway, interface name and metric. Layout is verified at runtime. |
+| `network.apply` (+ confirm/rollback) | `netsh interface ipv4/ipv6 ...` with structured argv | See transactions below. Requires `netsh.exe` and elevation. |
+| `firewall.status` / `firewall.apply` (+ confirm/rollback) | `netsh advfirewall ...` with structured argv | Requires `netsh.exe`; apply requires elevation. Only `NexPanel-<n>` rules are managed by the adapter. |
+| `scheduler.list` / `scheduler.apply` / `scheduler.schtasks` | `schtasks.exe` | Requires `schtasks.exe`; apply requires elevation and only mutates `NexPanel-<ID>` tasks. |
+| `package.managers` / `package.query` / `package.install` | `winget.exe`, `choco.exe`; `scoop.cmd` detected only | Install requires `AllowPackageInstall=true`. Query/install need winget or choco. scoop is reported by `PackageManagers` but never executed because it is a `.cmd` shim and would require a shell. |
+
+`system.metrics`, `system.disks`, process, service, route and filesystem
+capabilities are Win32-backed and always reported supported on Windows even if
+the current token is not elevated; operations that need administrator rights
+return `PERMISSION_DENIED` instead. `network.apply`, firewall and scheduler
+capabilities depend on `netsh.exe` / `schtasks.exe` being present and report
+the missing tool in `reason`.
+
+## Network apply / confirm / rollback
+
+`NetworkApply` validates the plan (`NetworkPlan`) before touching the host:
+
+* interface: non-empty, <= 256 bytes, no control characters, quotes or `=`;
+* addresses: <= 64 unique CIDRs, canonicalized;
+* gateway: a bare IP address;
+* DNS: <= 16 unique bare IP addresses;
+* MTU: 0 or 68..65535; comment: <= 256 bytes without control characters.
+
+It snapshots the interface's addresses, gateways, DNS servers and MTU with
+`GetAdaptersAddresses` (link-local/APIPA addresses excluded), applies the plan
+with `netsh interface ipv4|ipv6` commands (`set/add/delete address`,
+`set/add dns`/`dnsservers`, `set subinterface mtu`, `add/delete route` for
+gateways that have no address), and returns an operation id. Applying an
+address list replaces the addresses of each family present in the plan;
+families not present are left untouched. DNS is replaced per family present.
+MTU is applied to both IPv4 and IPv6. The gateway is applied with the IPv4
+primary address when applicable, otherwise as a default route.
+
+The change is **temporary until confirmed**: a timer (default 2 minutes,
+`Options.NetworkRollbackTimeout`) restores the snapshot if
+`NetworkConfirm(operationID)` is not called. `NetworkRollback(operationID)`
+restores immediately. On an apply failure the adapter attempts to restore the
+snapshot before returning the failure; if that restore also fails the error is
+`OS_OPERATION_FAILED` with native code `rollback_incomplete`. Pending
+operations and their snapshots are stored in
+`<DataDir>/osadapter-windows/network/*.json` (0600) so a restart reloads the
+timers. If persistence fails the in-memory timer still protects the live
+change.
+
+## Firewall apply / confirm / rollback
+
+`FirewallApply` validates rules (action `allow`/`deny`/`accept`/`drop`/
+`block`/`reject`; protocol `tcp`, `udp`, `icmp`/`icmpv4`, `icmpv6`, `any`;
+port `N` or `A-B` for tcp/udp only; source `any`, IP or CIDR; comment limited
+to `[A-Za-z0-9 .,_:()/#+@-]` and <= 255 bytes; at most 128 rules). Rules are
+named deterministically `NexPanel-1`, `NexPanel-2`, ... in input order.
+The previous managed rule set is snapshotted from memory/DataDir. Any
+`NexPanel-` rule the adapter does not track causes `CONFLICT` rather than
+being silently overwritten. The adapter deletes the previous managed rules,
+adds the new set, returns an operation id and arms the auto-rollback timer
+(default 2 minutes, `Options.FirewallRollbackTimeout`). Confirm commits the
+set; rollback restores the previous set. Committed managed rules are stored in
+`<DataDir>/osadapter-windows/firewall-state.json`; pending operations in
+`<DataDir>/osadapter-windows/firewall/*.json`.
+
+`FirewallStatus` reports the firewall profile ON/OFF state (netsh labels are
+localized; only the ON/OFF tokens are parsed) and the managed `NexPanel-`
+rules discovered with `show rule name=all` (output bounded to 256 KiB; rule
+detail comes from the adapter's tracked state when the name matches).
+
+## Scheduler
+
+`SchedulerList` parses `schtasks.exe /Query /FO CSV /V`. English headers are
+mapped by name; when headers are localized the fixed verbose column positions
+are used; a 3-column `/FO CSV /NH` row set is also accepted. `Status`/
+`Scheduled Task State` equal to `Disabled` sets `Enabled=false`; localized
+state words are not translated. The schedule is normalized to `@daily
+HH:MM`, `@weekly DAY HH:MM`, `@every 1h`, etc. where possible.
+
+`SchedulerApply` manages only tasks named `NexPanel-<ID>` (the input `ID`
+must match `[A-Za-z0-9][A-Za-z0-9._-]{0,63}`). The task name is validated (<=
+255 bytes, no control characters) and the command is restricted to <= 1024
+bytes with no control characters/newlines. The command string is passed as a
+single `/TR` argument and is intentionally the command Task Scheduler will
+run; it is not shell-interpreted by the adapter. Supported schedules:
+
+* `@hourly` / `hourly`;
+* `@daily [HH:MM]` / `daily [HH:MM]` (default 00:00);
+* `@weekly [DAY[,DAY...]] [HH:MM]` / `weekly ...` (default SUN 00:00);
+* `@every <duration>` where the duration is a whole number of minutes, hours
+  or days representable by schtasks (`1m..1439m`, `1h..23h`, `1d..365d`).
+
+Cron expressions are rejected with an explicit message. Tasks are created
+with `/RU SYSTEM /F`, so they run without an interactive logon; this requires
+elevation. `Enabled=false` disables the task with `/Change /DISABLE`. A task
+with **both** an empty schedule and an empty command is deleted (`/Query`
+first, then `/Delete /F`); deleting a missing task returns `NOT_FOUND`. Other
+system tasks are never modified.
+
+## Package managers
+
+Detection searches the fixed tool directories. Query/install use winget
+first, then choco; `scoop.cmd` is reported by `PackageManagers` but never
+executed. winget output is parsed by locating the exact package id token and
+taking the following version column; choco uses `--limit-output`
+(`name|version`). A recognised "no installed package found" result is
+reported as status `not-installed`, not as an error. Installation is gated by
+`AllowPackageInstall` and uses fixed argv with `--accept-*` flags (winget) or
+`-y --no-progress --limit-output` (choco). The package-name grammar is
+`[A-Za-z0-9][A-Za-z0-9+_.:@-]{0,127}`. Limitation: winget can fail when the
+panel runs as a service under SYSTEM; choco is the reliable service-context
+option. scoop would require a shell, which this adapter never invokes.
+
+## State files and security
+
+Under `<DataDir>/osadapter-windows/`:
+
+* `network/*.json` — pending network operation (plan + previous snapshot +
+  deadline);
+* `firewall/*.json` — pending firewall operation (previous + applied rules +
+  deadline);
+* `firewall-state.json` — committed managed firewall rules.
+
+Files are written atomically (temp file, fsync, rename) with mode 0600 and
+directory mode 0700. Operation ids are validated before being used in file
+names. Files are strictly adapter state, never user commands.
+
+External tools called: `netsh.exe`, `schtasks.exe`, `winget.exe`, `choco.exe`.
+Each is invoked with explicit argv from internal allowlists. User-controlled
+values are validated/canonicalized (interface name, IPs/CIDRs, MTU, ports,
+source, comment, task id/name/command, package name) and never become shell
+text. `sc.exe`, `tasklist`, `taskkill`, `route.exe`, PowerShell and `cmd.exe`
+are deliberately not used. `process.signal` checks the signal allowlist
+before opening a handle; `service.control` validates the action name.
+
+## Known limitations
+
+* Real Windows execution is not available in this build environment; the
+  package is cross-compiled and its pure parsers/validators are unit tested on
+  the host. Win32 integrations (SCM, IP Helper, firewall state, netsh syntax)
+  still need target Windows Server integration testing per architecture
+  section 17.5.
+* No Windows ACL mapping; filesystem owner/group stay empty.
+* No load average; disk/network counters are 32-bit; process state is always
+  `running`; graceful termination does not exist for `TERM`.
+* `net.Interfaces` names must match the adapter FriendlyName for network
+  transactions; interfaces renamed through unusual mechanisms may not match.
+* `service.control` and `scheduler.apply` require an elevated process; a
+  non-elevated token receives `PERMISSION_DENIED`. Network apply requires
+  elevation; firewall apply requires elevation.
+* `netsh`/`schtasks` output is partially localized; parsers fall back to
+  fixed column positions and ON/OFF tokens. A language that changes numeric
+  column order or time formatting may degrade list details (never mutation
+  safety).
+* If the DataDir state file is lost while `NexPanel-` firewall rules or
+  `NexPanel-` scheduled tasks exist, firewall apply reports `CONFLICT` for
+  names it would overwrite; scheduler apply recreates only tasks it is asked
+  to create and never touches other tasks.
+* Command output is capped at 256 KiB. `schtasks /Query /FO CSV /V` on a host
+  with a very large task list or `netsh ... show rule name=all` with many
+  firewall rules can therefore be truncated; the list call returns the rows
+  that fit. Firewall mutation independently verifies names it would overwrite.
+* On timeout only the direct child process is killed; a package installer
+  spawned by winget/choco may continue in the background (choco should be
+  preferred in service context).
+* IPv6 gateways must be bare addresses (no `%zone` syntax); the interface is
+  supplied separately to netsh. Link-local IPv6 gateways work through the
+  interface-scoped route command.
+* 32-bit Windows is not supported (structure layout constants assume 64-bit).
+
+## Build and test
 
 ```sh
-GOOS=windows GOARCH=amd64 /home/agent/go/bin/go build ./internal/osadapter/...
+/home/agent/go/bin/gofmt -l internal/osadapter/windows
+/home/agent/go/bin/go test -count=1 ./internal/osadapter/windows   # pure parsers on host
+GOOS=windows GOARCH=amd64 /home/agent/go/bin/go build ./internal/osadapter/windows
+GOOS=windows GOARCH=amd64 /home/agent/go/bin/go vet ./internal/osadapter/windows
 GOOS=windows GOARCH=amd64 /home/agent/go/bin/go test -c -o /tmp/osadapter-windows.test ./internal/osadapter/windows
 ```
 
-`windows.New(windows.Options{DataDir, AllowPackageInstall, CommandTimeout})`
-constructs the adapter; `osadapter.New` selects it under `GOOS=windows`.
-
-## Future work
-
-Native Win32 process/service/disk/network/firewall queries (Service Control
-Manager, IP Helper, Windows Firewall COM or netsh through a structured command
-adapter), Windows ACL preservation and an optional winget package capability.
-Tests must run on a Windows target (architecture section 17.5).
+`parse.go` and `parse_test.go` have no build tag and contain all pure parsers,
+validators, layout checks and CSV/schedule/package-output parsers, so they run
+on any host. `windows_test.go` is `//go:build windows` and exercises adapter
+construction, capability reporting and argument validation.

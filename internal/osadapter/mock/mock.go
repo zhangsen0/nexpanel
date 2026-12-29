@@ -62,6 +62,12 @@ type Adapter struct {
 	packages  map[string]contract.PackageInfo
 	caps      map[string]contract.Capability
 	revision  int
+
+	// Pending transactional mutations created by NetworkApply and
+	// FirewallApply. Confirm commits (drops) an entry; rollback restores the
+	// captured snapshot and drops it.
+	pendingNetwork  map[string]networkSnapshot
+	pendingFirewall map[string]firewallSnapshot
 }
 
 var _ contract.Adapter = (*Adapter)(nil)

@@ -120,6 +120,38 @@
       ]
     },
     {
+      "id": "system.disk.read",
+      "title": "Read disk usage",
+      "description": "List mounted disks and their capacity and usage through the OS adapter.",
+      "risk": "low",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64",
+        "windows/amd64"
+      ],
+      "requires_confirmation": false,
+      "operations": [
+        {
+          "name": "list",
+          "description": "List mounted disks with total, used and available bytes.",
+          "args_schema": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": false
+          },
+          "returns": "list",
+          "example_args": {},
+          "errors": [
+            "CAPABILITY_DENIED",
+            "UNSUPPORTED"
+          ]
+        }
+      ],
+      "examples": [
+        "panel.core.invoke(\"system.disk.read\", \"list\", {})"
+      ]
+    },
+    {
       "id": "system.process.read",
       "title": "List processes",
       "description": "Read the process table through the OS adapter.",
@@ -350,7 +382,7 @@
       "operations": [
         {
           "name": "apply",
-          "description": "Apply a network change plan atomically.",
+          "description": "Apply a network change plan atomically and return the pending operation_id.",
           "args_schema": {
             "type": "object",
             "properties": {
@@ -373,10 +405,65 @@
             "UNSUPPORTED",
             "OS_OPERATION_FAILED"
           ]
+        },
+        {
+          "name": "confirm",
+          "description": "Confirm a pending network operation by operation_id, committing the change before the automatic rollback deadline.",
+          "args_schema": {
+            "type": "object",
+            "properties": {
+              "operation_id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "operation_id"
+            ],
+            "additionalProperties": false
+          },
+          "returns": "map",
+          "example_args": {
+            "operation_id": "network.apply:eth0:1"
+          },
+          "errors": [
+            "CAPABILITY_DENIED",
+            "INVALID_ARGUMENT",
+            "NOT_FOUND",
+            "UNSUPPORTED",
+            "OS_OPERATION_FAILED"
+          ]
+        },
+        {
+          "name": "rollback",
+          "description": "Roll back a pending network operation by operation_id, restoring the saved interface and route snapshot.",
+          "args_schema": {
+            "type": "object",
+            "properties": {
+              "operation_id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "operation_id"
+            ],
+            "additionalProperties": false
+          },
+          "returns": "map",
+          "example_args": {
+            "operation_id": "network.apply:eth0:1"
+          },
+          "errors": [
+            "CAPABILITY_DENIED",
+            "INVALID_ARGUMENT",
+            "NOT_FOUND",
+            "UNSUPPORTED",
+            "OS_OPERATION_FAILED"
+          ]
         }
       ],
       "examples": [
-        "panel.core.invoke(\"system.network.apply\", \"apply\", {\"plan\": {}})"
+        "panel.core.invoke(\"system.network.apply\", \"apply\", {\"plan\": {}})",
+        "panel.core.invoke(\"system.network.apply\", \"confirm\", {\"operation_id\": \"network.apply:eth0:1\"})"
       ]
     },
     {
@@ -424,7 +511,7 @@
       "operations": [
         {
           "name": "apply",
-          "description": "Apply the supplied rule set.",
+          "description": "Apply the supplied rule set atomically and return the pending operation_id.",
           "args_schema": {
             "type": "object",
             "properties": {
@@ -447,10 +534,147 @@
             "UNSUPPORTED",
             "OS_OPERATION_FAILED"
           ]
+        },
+        {
+          "name": "confirm",
+          "description": "Confirm a pending firewall operation by operation_id, committing the rules before the automatic rollback deadline.",
+          "args_schema": {
+            "type": "object",
+            "properties": {
+              "operation_id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "operation_id"
+            ],
+            "additionalProperties": false
+          },
+          "returns": "map",
+          "example_args": {
+            "operation_id": "firewall.apply:ufw:1"
+          },
+          "errors": [
+            "CAPABILITY_DENIED",
+            "INVALID_ARGUMENT",
+            "NOT_FOUND",
+            "UNSUPPORTED",
+            "OS_OPERATION_FAILED"
+          ]
+        },
+        {
+          "name": "rollback",
+          "description": "Roll back a pending firewall operation by operation_id, restoring the saved rules and enabled status.",
+          "args_schema": {
+            "type": "object",
+            "properties": {
+              "operation_id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "operation_id"
+            ],
+            "additionalProperties": false
+          },
+          "returns": "map",
+          "example_args": {
+            "operation_id": "firewall.apply:ufw:1"
+          },
+          "errors": [
+            "CAPABILITY_DENIED",
+            "INVALID_ARGUMENT",
+            "NOT_FOUND",
+            "UNSUPPORTED",
+            "OS_OPERATION_FAILED"
+          ]
         }
       ],
       "examples": [
-        "panel.core.invoke(\"system.firewall.apply\", \"apply\", {\"rules\": []})"
+        "panel.core.invoke(\"system.firewall.apply\", \"apply\", {\"rules\": []})",
+        "panel.core.invoke(\"system.firewall.apply\", \"confirm\", {\"operation_id\": \"firewall.apply:ufw:1\"})"
+      ]
+    },
+    {
+      "id": "system.scheduler.read",
+      "title": "List scheduled tasks",
+      "description": "List scheduled tasks managed by cron or the platform scheduler.",
+      "risk": "low",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64",
+        "windows/amd64"
+      ],
+      "requires_confirmation": false,
+      "operations": [
+        {
+          "name": "list",
+          "description": "List scheduled tasks with id, name, schedule, command and manager.",
+          "args_schema": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": false
+          },
+          "returns": "list",
+          "example_args": {},
+          "errors": [
+            "CAPABILITY_DENIED",
+            "UNSUPPORTED"
+          ]
+        }
+      ],
+      "examples": [
+        "panel.core.invoke(\"system.scheduler.read\", \"list\", {})"
+      ]
+    },
+    {
+      "id": "system.scheduler.apply",
+      "title": "Create or update a scheduled task",
+      "description": "Create or replace a scheduled task through the OS adapter. Changes affect the host scheduler and require explicit administrator approval.",
+      "risk": "high",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64",
+        "windows/amd64"
+      ],
+      "requires_confirmation": true,
+      "operations": [
+        {
+          "name": "apply",
+          "description": "Create or update a task identified by task.id. The adapter validates the task before the scheduler is changed.",
+          "args_schema": {
+            "type": "object",
+            "properties": {
+              "task": {
+                "type": "object"
+              }
+            },
+            "required": [
+              "task"
+            ],
+            "additionalProperties": false
+          },
+          "returns": "map",
+          "example_args": {
+            "task": {
+              "id": "cleanup",
+              "name": "Daily cache cleanup",
+              "schedule": "0 2 * * *",
+              "command": "/usr/local/bin/cleanup",
+              "enabled": true,
+              "manager": "cron"
+            }
+          },
+          "errors": [
+            "CAPABILITY_DENIED",
+            "INVALID_ARGUMENT",
+            "UNSUPPORTED",
+            "OS_OPERATION_FAILED"
+          ]
+        }
+      ],
+      "examples": [
+        "panel.core.invoke(\"system.scheduler.apply\", \"apply\", {\"task\": {\"id\": \"cleanup\", \"name\": \"Daily cache cleanup\", \"schedule\": \"0 2 * * *\", \"command\": \"/usr/local/bin/cleanup\", \"enabled\": true, \"manager\": \"cron\"}})"
       ]
     },
     {

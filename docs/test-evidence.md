@@ -207,3 +207,45 @@ After `systemctl restart nexpanel`, login, session, navigation, dashboard and
 process-list APIs were verified again. The installer also contains an OpenRC
 path for Alpine-style systems; no systemd/OpenRC system falls back to a
 foreground-run instruction instead of pretending boot integration exists.
+
+The same installer was re-run to verify the default external HTTPS mode:
+
+* it generated `/etc/nexpanel/tls.crt` and `tls.key` (key mode 0600), migrated
+  the loopback-only config to `0.0.0.0:7800` with `tls_cert`/`tls_key`, and
+  restarted the enabled systemd service;
+* `https://62.234.222.223:7800/api/v1/bootstrap` returned HTTP 200 with
+  `secure:true` over the public address; login, session, navigation, identity
+  and dashboard succeeded over TLS;
+* the certificate SAN includes the public address after detecting it through a
+  fallback public-IP lookup; browsers still show a warning because the
+  installer default is a self-signed certificate.
+
+## OS interaction interface completion
+
+The OSAdapter surface and Host API were extended so common system-management
+plugins only need plugin code and capability declarations:
+
+- Linux `NetworkApply` and `FirewallApply` now snapshot the prior state, return
+  an operation id, auto-rollback when unconfirmed, and expose
+  `NetworkConfirm/NetworkRollback` and `FirewallConfirm/FirewallRollback`.
+  `SchedulerApply` manages `/etc/cron.d/nexpanel-<id>`; `PackageInstall` covers
+  apt/dnf/yum/apk/pacman. Unit tests use fake tools and temporary roots and do
+  not mutate the host network, firewall or cron.
+- Windows implements the full Adapter interface with Win32 APIs and fixed-argv
+  built-in tools (`netsh`, `schtasks`, `winget`/`choco`), including network and
+  firewall transactions and scheduled tasks. `GOOS=windows GOARCH=amd64`
+  builds, Windows test binaries compile, and pure parser/validation tests run
+  on the Linux host. No real Windows Server host was available for the final
+  integration run.
+- Host API adds `system.disk.read`, `system.scheduler.read`,
+  `system.scheduler.apply`, and `confirm`/`rollback` operations under
+  `system.network.apply` and `system.firewall.apply`. RBAC and
+  `sdk/host-api.schema.json` / `sdk/host_api.md` were updated and tested.
+- `panel.jobs.enqueue` now supports recurring plugin jobs: 5-field cron, common
+  `@hourly/@daily/@weekly/@monthly/@yearly` macros and `@every <duration>`,
+  persisted across restart and cancellable like normal jobs. The
+  `scheduled-job` template now exports the scheduled handler.
+
+Validation on the development host: `go test ./...`, `go vet ./...`,
+`scripts/check-stdlib-only.sh`, Linux arm64 cross-build and Windows amd64
+cross-build all pass.

@@ -200,9 +200,13 @@ type Adapter interface {
 	NetworkInterfaces(ctx context.Context) ([]InterfaceInfo, *errs.Error)
 	NetworkRoutes(ctx context.Context) ([]RouteInfo, *errs.Error)
 	NetworkApply(ctx context.Context, plan NetworkPlan) (string, *errs.Error)
+	NetworkConfirm(ctx context.Context, operationID string) *errs.Error
+	NetworkRollback(ctx context.Context, operationID string) *errs.Error
 
 	FirewallStatus(ctx context.Context) (FirewallInfo, *errs.Error)
 	FirewallApply(ctx context.Context, rules FirewallRuleset) (string, *errs.Error)
+	FirewallConfirm(ctx context.Context, operationID string) *errs.Error
+	FirewallRollback(ctx context.Context, operationID string) *errs.Error
 
 	SchedulerList(ctx context.Context) ([]ScheduledTask, *errs.Error)
 	SchedulerApply(ctx context.Context, task ScheduledTask) *errs.Error

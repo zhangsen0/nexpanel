@@ -103,6 +103,15 @@ func (b *Broker) Invoke(ctx context.Context, sc Context, capability, operation s
 		return b.Adapter.Identity(ctx)
 	case "system.metrics.read":
 		return b.Adapter.Metrics(ctx)
+	case "system.disk.read":
+		// The disk list is the single disk read operation; accept an empty
+		// operation for callers that omit it.
+		switch operation {
+		case "", "list", "disks":
+			return b.Adapter.Disks(ctx)
+		default:
+			return nil, errs.Invalid("未知磁盘读取操作")
+		}
 	case "system.process.read":
 		return b.Adapter.ProcessList(ctx, osadapter.ProcessFilter{
 			Query: stringArg(args, "query", ""), Limit: intArg(args, "limit", 100),
@@ -139,19 +148,32 @@ func (b *Broker) Invoke(ctx context.Context, sc Context, capability, operation s
 			return nil, errs.Invalid("未知网络读取操作")
 		}
 	case "system.network.apply":
-		var plan osadapter.NetworkPlan
-		if err := decodeArg(args, "plan", &plan); err != nil {
-			return nil, err
-		}
-		return b.Adapter.NetworkApply(ctx, plan)
+		return b.networkApply(ctx, operation, args)
 	case "system.firewall.read":
 		return b.Adapter.FirewallStatus(ctx)
 	case "system.firewall.apply":
-		var rules osadapter.FirewallRuleset
-		if err := decodeArg(args, "rules", &rules); err != nil {
-			return nil, err
+		return b.firewallApply(ctx, operation, args)
+	case "system.scheduler.read":
+		switch operation {
+		case "", "list":
+			return b.Adapter.SchedulerList(ctx)
+		default:
+			return nil, errs.Invalid("未知计划任务读取操作")
 		}
-		return b.Adapter.FirewallApply(ctx, rules)
+	case "system.scheduler.apply":
+		switch operation {
+		case "", "apply":
+			var task osadapter.ScheduledTask
+			if err := decodeArg(args, "task", &task); err != nil {
+				return nil, err
+			}
+			if err := b.Adapter.SchedulerApply(ctx, task); err != nil {
+				return nil, err
+			}
+			return map[string]any{"ok": true}, nil
+		default:
+			return nil, errs.Invalid("未知计划任务变更操作")
+		}
 	case "package.query":
 		name := stringArg(args, "name", "")
 		if name == "" {
@@ -273,6 +295,102 @@ func (b *Broker) Invoke(ctx context.Context, sc Context, capability, operation s
 	default:
 		return nil, errs.New(errs.Unsupported, "不支持的插件能力: "+capability)
 	}
+}
+
+// networkApply dispatches the transactional network operations. "apply" is
+// the default operation; confirm commits a pending operation and rollback
+// restores its snapshot.
+func (b *Broker) networkApply(ctx context.Context, operation string, args map[string]any) (any, *errs.Error) {
+	switch operation {
+	case "", "apply":
+		var plan osadapter.NetworkPlan
+		if err := decodeArg(args, "plan", &plan); err != nil {
+			return nil, err
+		}
+		return b.Adapter.NetworkApply(ctx, plan)
+	case "confirm", "rollback":
+		id, err := operationIDArg(args)
+		if err != nil {
+			return nil, err
+		}
+		if operation == "confirm" {
+			if aerr := b.Adapter.NetworkConfirm(ctx, id); aerr != nil {
+				return nil, aerr
+			}
+			return map[string]any{"ok": true}, nil
+		}
+		if aerr := b.Adapter.NetworkRollback(ctx, id); aerr != nil {
+			return nil, aerr
+		}
+		return map[string]any{"ok": true}, nil
+	default:
+		return nil, errs.Invalid("未知网络变更操作")
+	}
+}
+
+// firewallApply dispatches the transactional firewall operations. "apply" is
+// the default operation; confirm commits a pending operation and rollback
+// restores its snapshot.
+func (b *Broker) firewallApply(ctx context.Context, operation string, args map[string]any) (any, *errs.Error) {
+	switch operation {
+	case "", "apply":
+		rules, err := decodeFirewallRuleset(args)
+		if err != nil {
+			return nil, err
+		}
+		return b.Adapter.FirewallApply(ctx, rules)
+	case "confirm", "rollback":
+		id, err := operationIDArg(args)
+		if err != nil {
+			return nil, err
+		}
+		if operation == "confirm" {
+			if aerr := b.Adapter.FirewallConfirm(ctx, id); aerr != nil {
+				return nil, aerr
+			}
+			return map[string]any{"ok": true}, nil
+		}
+		if aerr := b.Adapter.FirewallRollback(ctx, id); aerr != nil {
+			return nil, aerr
+		}
+		return map[string]any{"ok": true}, nil
+	default:
+		return nil, errs.Invalid("未知防火墙变更操作")
+	}
+}
+
+// decodeFirewallRuleset accepts the documented shape (args["rules"] is an
+// array of rules) as well as the older nested {"rules":{"rules":[...]}} form.
+func decodeFirewallRuleset(args map[string]any) (osadapter.FirewallRuleset, *errs.Error) {
+	raw, ok := args["rules"]
+	if !ok || raw == nil {
+		return osadapter.FirewallRuleset{}, errs.Invalid("缺少参数 rules")
+	}
+	data, err := json.Marshal(raw)
+	if err != nil {
+		return osadapter.FirewallRuleset{}, errs.Invalid("参数 rules 无效")
+	}
+	trimmed := bytes.TrimSpace(data)
+	if len(trimmed) > 0 && trimmed[0] == '[' {
+		var list []osadapter.FirewallRule
+		if err := json.Unmarshal(data, &list); err != nil {
+			return osadapter.FirewallRuleset{}, errs.Invalid("参数 rules 无效")
+		}
+		return osadapter.FirewallRuleset{Rules: list}, nil
+	}
+	var ruleset osadapter.FirewallRuleset
+	if err := json.Unmarshal(data, &ruleset); err != nil {
+		return osadapter.FirewallRuleset{}, errs.Invalid("参数 rules 无效")
+	}
+	return ruleset, nil
+}
+
+func operationIDArg(args map[string]any) (string, *errs.Error) {
+	id := strings.TrimSpace(stringArg(args, "operation_id", ""))
+	if id == "" {
+		return "", errs.Invalid("operation_id 不能为空")
+	}
+	return id, nil
 }
 
 func (b *Broker) tasksRead(ctx context.Context, operation string, args map[string]any) (any, *errs.Error) {

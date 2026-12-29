@@ -34,9 +34,10 @@ func TestSchemaLoads(t *testing.T) {
 		}
 	}
 	wantCaps := []string{
-		"system.info.read", "system.metrics.read", "system.process.read", "system.process.signal",
+		"system.info.read", "system.metrics.read", "system.disk.read", "system.process.read", "system.process.signal",
 		"system.service.read", "system.service.control", "system.network.read", "system.network.apply",
 		"system.firewall.read", "system.firewall.apply", "package.query", "package.install",
+		"system.scheduler.read", "system.scheduler.apply",
 		"filesystem.list", "filesystem.read", "filesystem.write", "filesystem.mkdir",
 		"filesystem.delete", "filesystem.rename", "tasks.read", "tasks.cancel", "logs.read",
 		"market.read", "market.manage", "market.refresh", "plugin.install", "plugin.update",
@@ -107,6 +108,33 @@ func TestSchemaOperationsAndPermissions(t *testing.T) {
 		if !pcOps[want] {
 			t.Fatalf("plugin.update missing operation %q", want)
 		}
+	}
+	for _, id := range []string{"system.network.apply", "system.firewall.apply"} {
+		c, ok := s.Capability(id)
+		if !ok {
+			t.Fatalf("%s missing", id)
+		}
+		ops := map[string]bool{}
+		for _, op := range c.Operations {
+			ops[op.Name] = true
+		}
+		for _, want := range []string{"apply", "confirm", "rollback"} {
+			if !ops[want] {
+				t.Fatalf("%s missing operation %q", id, want)
+			}
+		}
+	}
+	disk, ok := s.Capability("system.disk.read")
+	if !ok || disk.Risk != "low" || disk.RequiresConfirmation {
+		t.Fatalf("system.disk.read = %+v, want low risk without confirmation", disk)
+	}
+	schedRead, ok := s.Capability("system.scheduler.read")
+	if !ok || schedRead.Risk != "low" || schedRead.RequiresConfirmation {
+		t.Fatalf("system.scheduler.read = %+v, want low risk without confirmation", schedRead)
+	}
+	schedApply, ok := s.Capability("system.scheduler.apply")
+	if !ok || schedApply.Risk != "high" || !schedApply.RequiresConfirmation {
+		t.Fatalf("system.scheduler.apply = %+v, want high risk with confirmation", schedApply)
 	}
 }
 

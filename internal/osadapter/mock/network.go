@@ -72,7 +72,14 @@ func (a *Adapter) NetworkApply(ctx context.Context, plan contract.NetworkPlan) (
 		}
 	}
 
-	// Validation passed; apply to the synthetic state.
+	// Validation passed. Capture the prior state so the operation can be
+	// rolled back before it is confirmed.
+	snapshot := networkSnapshot{
+		ifaces: cloneInterfaces(a.ifaces),
+		routes: append([]contract.RouteInfo(nil), a.routes...),
+	}
+
+	// Apply to the synthetic state.
 	if len(plan.Addresses) > 0 {
 		a.ifaces[idx].Addresses = append([]string(nil), plan.Addresses...)
 	}
@@ -99,5 +106,10 @@ func (a *Adapter) NetworkApply(ctx context.Context, plan contract.NetworkPlan) (
 		}
 	}
 	a.revision++
-	return fmt.Sprintf("network.apply:%s:%d", plan.Interface, a.revision), nil
+	id := fmt.Sprintf("network.apply:%s:%d", plan.Interface, a.revision)
+	if a.pendingNetwork == nil {
+		a.pendingNetwork = map[string]networkSnapshot{}
+	}
+	a.pendingNetwork[id] = snapshot
+	return id, nil
 }

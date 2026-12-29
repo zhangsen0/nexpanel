@@ -132,15 +132,3 @@ func parseRouteIP(hex string) (net.IP, bool) {
 	binary.LittleEndian.PutUint32(b[:], uint32(raw))
 	return net.IPv4(b[0], b[1], b[2], b[3]), true
 }
-
-// NetworkApply deliberately does not modify host networking. Applying a plan
-// safely requires the core transaction coordinator (prepare, apply temporary,
-// probe, wait for confirmation, commit or rollback) described in architecture
-// section 5.5; an adapter must not silently bypass it.
-func (a *Adapter) NetworkApply(ctx context.Context, plan contract.NetworkPlan) (string, *errs.Error) {
-	if err := ctx.Err(); err != nil {
-		return "", a.ctxError(contract.CapNetworkApply, err)
-	}
-	return "", contract.Unsupported(platformName, contract.CapNetworkApply,
-		"network changes are disabled in the adapter; they require a transaction with probe and rollback")
-}

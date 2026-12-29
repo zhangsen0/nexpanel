@@ -44,6 +44,12 @@ Geometry: Linux profiles use amd64; all profiles are deterministic.
   those mutations `UNSUPPORTED`. This lets plugin UI/flows be developed in the
   dev host; integration on real target VMs is still required (architecture
   section 4.9.5).
+* **Network/firewall transactions** — `NetworkApply` snapshots the prior
+  interface/route state and `FirewallApply` snapshots the prior rule set and
+  enabled status. Each registers a pending operation under a deterministic
+  `operation_id`; `NetworkConfirm`/`FirewallConfirm` commit by dropping the
+  pending entry, and `NetworkRollback`/`FirewallRollback` restore the snapshot.
+  Unknown, already-confirmed or already-rolled-back ids return `NOT_FOUND`.
 * **Filesystem** — paths are virtual absolute paths rooted at `DataDir`
   (`/etc/x` → `<DataDir>/etc/x`); physical paths already under `DataDir` are
   accepted too. List/stat/read/write/mkdir/delete/rename follow the same

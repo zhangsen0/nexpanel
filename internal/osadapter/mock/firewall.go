@@ -72,10 +72,21 @@ func (a *Adapter) FirewallApply(ctx context.Context, ruleset contract.FirewallRu
 			"comment":  rule.Comment,
 		})
 	}
+	// Capture the prior firewall status and rules so the change can be
+	// rolled back before it is confirmed.
+	snapshot := firewallSnapshot{
+		enabled: a.firewall.Enabled,
+		rules:   cloneRules(a.firewall.Rules),
+	}
 	a.firewall.Rules = normalized
 	a.firewall.Enabled = len(normalized) > 0
 	a.revision++
-	return fmt.Sprintf("firewall.apply:%s:%d", a.firewall.Backend, a.revision), nil
+	id := fmt.Sprintf("firewall.apply:%s:%d", a.firewall.Backend, a.revision)
+	if a.pendingFirewall == nil {
+		a.pendingFirewall = map[string]firewallSnapshot{}
+	}
+	a.pendingFirewall[id] = snapshot
+	return id, nil
 }
 
 func validPortSpec(s string) bool {

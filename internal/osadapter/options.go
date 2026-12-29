@@ -8,13 +8,20 @@ import "time"
 // directory for spawned tools; the mock uses it as its confined filesystem
 // root.
 //
-// AllowPackageInstall enables the narrow package.install implementation (Linux
-// apt-get only). It is false by default and high-risk: installation must still
-// be approved and audited by the core.
+// AllowPackageInstall enables package.install through the detected supported
+// Linux package manager or Windows winget/choco. It is false by default and
+// high-risk: installation must still be approved and audited by the core.
 //
 // CommandTimeout bounds external commands. Zero selects the adapter default.
+//
+// NetworkRollbackTimeout and FirewallRollbackTimeout bound how long an applied
+// network/firewall change waits for explicit confirmation before the adapter
+// restores its snapshot. Zero selects the adapter default (120s Linux, 2m
+// Windows).
 type Options struct {
-	DataDir             string
-	AllowPackageInstall bool
-	CommandTimeout      time.Duration
+	DataDir                 string
+	AllowPackageInstall     bool
+	CommandTimeout          time.Duration
+	NetworkRollbackTimeout  time.Duration
+	FirewallRollbackTimeout time.Duration
 }

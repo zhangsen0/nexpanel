@@ -109,12 +109,28 @@ func (a unsupportedAdapter) NetworkApply(ctx context.Context, plan NetworkPlan) 
 	return "", a.unsupported(contract.CapNetworkApply)
 }
 
+func (a unsupportedAdapter) NetworkConfirm(ctx context.Context, operationID string) *errs.Error {
+	return a.unsupported(contract.CapNetworkApply)
+}
+
+func (a unsupportedAdapter) NetworkRollback(ctx context.Context, operationID string) *errs.Error {
+	return a.unsupported(contract.CapNetworkApply)
+}
+
 func (a unsupportedAdapter) FirewallStatus(ctx context.Context) (FirewallInfo, *errs.Error) {
 	return FirewallInfo{}, a.unsupported(contract.CapFirewallStatus)
 }
 
 func (a unsupportedAdapter) FirewallApply(ctx context.Context, rules FirewallRuleset) (string, *errs.Error) {
 	return "", a.unsupported(contract.CapFirewallApply)
+}
+
+func (a unsupportedAdapter) FirewallConfirm(ctx context.Context, operationID string) *errs.Error {
+	return a.unsupported(contract.CapFirewallApply)
+}
+
+func (a unsupportedAdapter) FirewallRollback(ctx context.Context, operationID string) *errs.Error {
+	return a.unsupported(contract.CapFirewallApply)
 }
 
 func (a unsupportedAdapter) SchedulerList(ctx context.Context) ([]ScheduledTask, *errs.Error) {

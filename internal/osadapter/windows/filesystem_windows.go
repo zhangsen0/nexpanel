@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -15,8 +14,6 @@ import (
 	"github.com/zhangsen0/nexpanel/internal/errs"
 	"github.com/zhangsen0/nexpanel/internal/osadapter/contract"
 )
-
-const maxReadLength = 4 * 1024 * 1024
 
 // resolvePath cleans a Windows path. Relative paths are rooted at DataDir when
 // configured, otherwise rejected.
@@ -323,33 +320,4 @@ func (a *Adapter) FilesystemRename(ctx context.Context, oldPath, newPath string)
 		return fsFailed(contract.CapFilesystemRename, err)
 	}
 	return nil
-}
-
-// NetworkInterfaces enumerates interfaces using the net package. Per-
-// interface byte counters are not available without a Win32 API call, so they
-// are reported as zero.
-func (a *Adapter) NetworkInterfaces(ctx context.Context) ([]contract.InterfaceInfo, *errs.Error) {
-	if err := ctx.Err(); err != nil {
-		return nil, ctxError(contract.CapNetworkInterfaces, err)
-	}
-	ifaces, err := net.Interfaces()
-	if err != nil {
-		return nil, contract.Failed(platformName, contract.CapNetworkInterfaces, "net.Interfaces")
-	}
-	out := make([]contract.InterfaceInfo, 0, len(ifaces))
-	for _, iface := range ifaces {
-		addrs, _ := iface.Addrs()
-		addresses := make([]string, 0, len(addrs))
-		for _, addr := range addrs {
-			addresses = append(addresses, addr.String())
-		}
-		out = append(out, contract.InterfaceInfo{
-			Name:      iface.Name,
-			MAC:       strings.ToLower(iface.HardwareAddr.String()),
-			Up:        iface.Flags&net.FlagUp != 0,
-			MTU:       iface.MTU,
-			Addresses: addresses,
-		})
-	}
-	return out, nil
 }

@@ -27,6 +27,7 @@ type User struct {
 var Capabilities = []string{
 	"system.info.read",
 	"system.metrics.read",
+	"system.disk.read",
 	"system.process.read",
 	"system.process.signal",
 	"system.service.read",
@@ -35,6 +36,8 @@ var Capabilities = []string{
 	"system.network.apply",
 	"system.firewall.read",
 	"system.firewall.apply",
+	"system.scheduler.read",
+	"system.scheduler.apply",
 	"package.query",
 	"package.install",
 	"filesystem.list",
@@ -83,7 +86,9 @@ func KnownSet() map[string]bool {
 
 var readOnlyCaps = []string{
 	"system.info.read", "system.metrics.read", "system.process.read",
+	"system.disk.read",
 	"system.service.read", "system.network.read", "system.firewall.read",
+	"system.scheduler.read",
 	"package.query", "filesystem.list", "filesystem.read", "tasks.read",
 	"logs.read", "market.read", "plugin.read", "plugin.invoke", "update.read",
 	"system.settings.read",

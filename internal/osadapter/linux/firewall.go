@@ -232,14 +232,3 @@ func parseFirewalldList(output string) []any {
 	}
 	return rules
 }
-
-// FirewallApply deliberately does not modify host firewall state. Safe changes
-// require the core transaction coordinator, temporary rules, a connectivity
-// probe and rollback on failure.
-func (a *Adapter) FirewallApply(ctx context.Context, rules contract.FirewallRuleset) (string, *errs.Error) {
-	if err := ctx.Err(); err != nil {
-		return "", a.ctxError(contract.CapFirewallApply, err)
-	}
-	return "", contract.Unsupported(platformName, contract.CapFirewallApply,
-		"firewall changes are disabled in the adapter; they require a transaction with rollback")
-}
