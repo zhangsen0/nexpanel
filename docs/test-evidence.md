@@ -108,7 +108,7 @@ Build: Linux arm64, `CGO_ENABLED=0`, default `GOMAXPROCS=1`,
 * after 20 rounds of login/navigation/dashboard/process/file API calls:
   **11.9 MiB RSS**, 11.9 MiB VmHWM
 
-Remote x86_64 instance after the full integration run reported **14.9 MiB
+Remote x86_64 instance after the full integration run reported **14.8 MiB
 RSS**, 7 OS threads. Both are within the
 architecture's 32/64 MiB initial targets. A 1 GiB download/decompression
 benchmark and 72-hour soak were not run in this delivery.
