@@ -111,9 +111,9 @@ All plugin sources now live in
   `.nxp`, `.sig` and a market-record draft;
 - the market record was migrated from the old standalone
   `nexpanel-plugin-hello` repository to the monorepo release URL, re-signed,
-  and the market CI passed;
+  and the market CI passed; the old standalone repository was deleted;
 - installing the migrated market record was verified through the core proxy
-  prefix chain; the old standalone plugin repository is archived;
+  prefix chain; the old standalone plugin repository is deleted;
 - `scripts/sync-builtins.sh` was run against the core checkout; only the
   generated builtin snapshot README changes differed, and core tests pass after
   synchronization.
