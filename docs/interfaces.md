@@ -107,6 +107,7 @@ Capability operations are deliberately structured:
 | capability | operations and arguments |
 |---|---|
 | system.info.read | `identity` |
+| system.capabilities.read | `list {}` |
 | system.metrics.read | `metrics {}` |
 | system.disk.read | `list {}` |
 | system.process.read | `list {query,limit}` |
@@ -119,9 +120,10 @@ Capability operations are deliberately structured:
 | system.firewall.apply | `apply {rules}`, `confirm {operation_id}`, `rollback {operation_id}` (transaction + confirmation) |
 | system.scheduler.read | `list {}` |
 | system.scheduler.apply | `apply {task}` |
-| package.query | `query {name}` |
+| package.query | `query {name}`, `managers {}` (omitted operation defaults to `query`) |
 | package.install | `install {name}` |
 | filesystem.list | `list {path}` |
+| filesystem.stat | `stat {path}` |
 | filesystem.read | `read {path,offset,length}` |
 | filesystem.write | `write {path,mode,data_base64}` (bounded) |
 | filesystem.mkdir | `mkdir {path,mode}` |

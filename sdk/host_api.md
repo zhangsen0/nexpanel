@@ -34,6 +34,7 @@ Declaring a capability in plugin.json is a request, not a grant. Installation re
 | Capability | Risk | Confirmation | Platforms | Operations |
 |---|---|---|---|---|
 | `system.info.read` | low | false | linux/amd64, linux/arm64, windows/amd64 | `identity` |
+| `system.capabilities.read` | low | false | linux/amd64, linux/arm64, windows/amd64 | `list` |
 | `system.metrics.read` | low | false | linux/amd64, linux/arm64, windows/amd64 | `metrics` |
 | `system.disk.read` | low | false | linux/amd64, linux/arm64, windows/amd64 | `list` |
 | `system.process.read` | low | false | linux/amd64, linux/arm64, windows/amd64 | `list` |
@@ -46,9 +47,10 @@ Declaring a capability in plugin.json is a request, not a grant. Installation re
 | `system.firewall.apply` | high | true | linux/amd64, linux/arm64 | `apply` `confirm` `rollback` |
 | `system.scheduler.read` | low | false | linux/amd64, linux/arm64, windows/amd64 | `list` |
 | `system.scheduler.apply` | high | true | linux/amd64, linux/arm64, windows/amd64 | `apply` |
-| `package.query` | low | false | linux/amd64, linux/arm64, windows/amd64 | `query` |
+| `package.query` | low | false | linux/amd64, linux/arm64, windows/amd64 | `query` `managers` |
 | `package.install` | high | true | linux/amd64, linux/arm64, windows/amd64 | `install` |
 | `filesystem.list` | low | false | linux/amd64, linux/arm64, windows/amd64 | `list` |
+| `filesystem.stat` | low | false | linux/amd64, linux/arm64, windows/amd64 | `stat` |
 | `filesystem.read` | low | false | linux/amd64, linux/arm64, windows/amd64 | `read` |
 | `filesystem.write` | high | true | linux/amd64, linux/arm64, windows/amd64 | `write` |
 | `filesystem.mkdir` | medium | false | linux/amd64, linux/arm64, windows/amd64 | `mkdir` |
@@ -92,6 +94,28 @@ Example:
 
 ```text
 panel.core.invoke("system.info.read", "identity", {})
+```
+
+### `system.capabilities.read`
+
+Read system capabilities
+
+Return the OS adapter capability report, including supported backends and reasons for unsupported operations.
+
+- Risk: **low**
+- Requires confirmation: `false`
+- Platforms: `linux/amd64`, `linux/arm64`, `windows/amd64`
+
+Operations:
+
+- `list` — Return the system capability report.
+  - Example args: `{}`
+  - Errors: `CAPABILITY_DENIED`, `UNSUPPORTED`
+
+Example:
+
+```text
+panel.core.invoke("system.capabilities.read", "list", {})
 ```
 
 ### `system.metrics.read`
@@ -422,11 +446,15 @@ Operations:
             "name": "nginx"
           }`
   - Errors: `CAPABILITY_DENIED`, `INVALID_ARGUMENT`, `UNSUPPORTED`
+- `managers` — List detected package managers and their executable paths.
+  - Example args: `{}`
+  - Errors: `CAPABILITY_DENIED`, `UNSUPPORTED`
 
 Example:
 
 ```text
 panel.core.invoke("package.query", "query", {"name": "nginx"})
+panel.core.invoke("package.query", "managers", {})
 ```
 
 ### `package.install`
@@ -475,6 +503,30 @@ Example:
 
 ```text
 panel.core.invoke("filesystem.list", "list", {"path": "/"})
+```
+
+### `filesystem.stat`
+
+Stat a path
+
+Return metadata for a path under an administrator-approved root.
+
+- Risk: **low**
+- Requires confirmation: `false`
+- Platforms: `linux/amd64`, `linux/arm64`, `windows/amd64`
+
+Operations:
+
+- `stat` — Return file or directory metadata for a path.
+  - Example args: `{
+            "path": "/etc/hostname"
+          }`
+  - Errors: `CAPABILITY_DENIED`, `INVALID_ARGUMENT`, `NOT_FOUND`, `OS_OPERATION_FAILED`
+
+Example:
+
+```text
+panel.core.invoke("filesystem.stat", "stat", {"path": "/etc/hostname"})
 ```
 
 ### `filesystem.read`

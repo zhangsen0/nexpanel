@@ -88,6 +88,38 @@
       ]
     },
     {
+      "id": "system.capabilities.read",
+      "title": "Read system capabilities",
+      "description": "Return the OS adapter capability report, including supported backends and reasons for unsupported operations.",
+      "risk": "low",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64",
+        "windows/amd64"
+      ],
+      "requires_confirmation": false,
+      "operations": [
+        {
+          "name": "list",
+          "description": "Return the system capability report.",
+          "args_schema": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": false
+          },
+          "returns": "map",
+          "example_args": {},
+          "errors": [
+            "CAPABILITY_DENIED",
+            "UNSUPPORTED"
+          ]
+        }
+      ],
+      "examples": [
+        "panel.core.invoke(\"system.capabilities.read\", \"list\", {})"
+      ]
+    },
+    {
       "id": "system.metrics.read",
       "title": "Read system metrics",
       "description": "CPU, memory, load, disk and network summary metrics.",
@@ -713,10 +745,26 @@
             "INVALID_ARGUMENT",
             "UNSUPPORTED"
           ]
+        },
+        {
+          "name": "managers",
+          "description": "List detected package managers and their executable paths.",
+          "args_schema": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": false
+          },
+          "returns": "list",
+          "example_args": {},
+          "errors": [
+            "CAPABILITY_DENIED",
+            "UNSUPPORTED"
+          ]
         }
       ],
       "examples": [
-        "panel.core.invoke(\"package.query\", \"query\", {\"name\": \"nginx\"})"
+        "panel.core.invoke(\"package.query\", \"query\", {\"name\": \"nginx\"})",
+        "panel.core.invoke(\"package.query\", \"managers\", {})"
       ]
     },
     {
@@ -803,6 +851,49 @@
       ],
       "examples": [
         "panel.core.invoke(\"filesystem.list\", \"list\", {\"path\": \"/\"})"
+      ]
+    },
+    {
+      "id": "filesystem.stat",
+      "title": "Stat a path",
+      "description": "Return metadata for a path under an administrator-approved root.",
+      "risk": "low",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64",
+        "windows/amd64"
+      ],
+      "requires_confirmation": false,
+      "operations": [
+        {
+          "name": "stat",
+          "description": "Return file or directory metadata for a path.",
+          "args_schema": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "path"
+            ],
+            "additionalProperties": false
+          },
+          "returns": "map",
+          "example_args": {
+            "path": "/etc/hostname"
+          },
+          "errors": [
+            "CAPABILITY_DENIED",
+            "INVALID_ARGUMENT",
+            "NOT_FOUND",
+            "OS_OPERATION_FAILED"
+          ]
+        }
+      ],
+      "examples": [
+        "panel.core.invoke(\"filesystem.stat\", \"stat\", {\"path\": \"/etc/hostname\"})"
       ]
     },
     {

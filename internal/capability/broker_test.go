@@ -200,6 +200,62 @@ func TestBrokerNetworkTransaction(t *testing.T) {
 	}
 }
 
+func TestBrokerSystemCapabilitiesAndPackageQuery(t *testing.T) {
+	b, _ := newTestBroker(t)
+	ctx := context.Background()
+
+	// System capability report (explicit and default operation).
+	scCaps := authorized("system.capabilities.read")
+	res, e := b.Invoke(ctx, scCaps, "system.capabilities.read", "list", nil)
+	if e != nil {
+		t.Fatalf("system capabilities: %v", e)
+	}
+	report, ok := res.(osadapter.CapabilityReport)
+	if !ok || len(report.Capabilities) == 0 {
+		t.Fatalf("system capabilities = %#v, want non-empty CapabilityReport", res)
+	}
+	if _, e := b.Invoke(ctx, scCaps, "system.capabilities.read", "", nil); e != nil {
+		t.Fatalf("system capabilities default operation: %v", e)
+	}
+	if _, e := b.Invoke(ctx, scCaps, "system.capabilities.read", "bogus", nil); e == nil || e.Code != errs.InvalidArgument {
+		t.Fatalf("invalid system capabilities operation = %v, want INVALID_ARGUMENT", e)
+	}
+
+	// Package manager discovery and legacy default query behavior.
+	scPkg := authorized("package.query")
+	res, e = b.Invoke(ctx, scPkg, "package.query", "managers", nil)
+	if e != nil {
+		t.Fatalf("package managers: %v", e)
+	}
+	managers, ok := res.([]osadapter.PackageManager)
+	if !ok || len(managers) == 0 {
+		t.Fatalf("package managers = %#v, want non-empty []PackageManager", res)
+	}
+	res, e = b.Invoke(ctx, scPkg, "package.query", "list", nil)
+	if e != nil {
+		t.Fatalf("package managers list alias: %v", e)
+	}
+	if got, ok := res.([]osadapter.PackageManager); !ok || len(got) != len(managers) {
+		t.Fatalf("package managers list alias = %#v, want %d entries", res, len(managers))
+	}
+	for _, op := range []string{"", "query"} {
+		res, e = b.Invoke(ctx, scPkg, "package.query", op, map[string]any{"name": "nginx"})
+		if e != nil {
+			t.Fatalf("package query operation %q: %v", op, e)
+		}
+		info, ok := res.(osadapter.PackageInfo)
+		if !ok || info.Name != "nginx" {
+			t.Fatalf("package query operation %q = %#v", op, res)
+		}
+	}
+	if _, e := b.Invoke(ctx, scPkg, "package.query", "", nil); e == nil || e.Code != errs.InvalidArgument {
+		t.Fatalf("package query missing name = %v, want INVALID_ARGUMENT", e)
+	}
+	if _, e := b.Invoke(ctx, scPkg, "package.query", "bogus", nil); e == nil || e.Code != errs.InvalidArgument {
+		t.Fatalf("invalid package query operation = %v, want INVALID_ARGUMENT", e)
+	}
+}
+
 func TestBrokerFirewallTransaction(t *testing.T) {
 	b, a := newTestBroker(t)
 	ctx := context.Background()
@@ -301,10 +357,12 @@ func TestBrokerAuthorization(t *testing.T) {
 	}
 
 	newCaps := []string{
+		"system.capabilities.read",
 		"system.disk.read", "system.scheduler.read", "system.scheduler.apply",
 		"system.network.apply", "system.firewall.apply",
+		"package.query",
 		"filesystem.permissions.read", "filesystem.permissions.write",
-		"filesystem.acl.read", "filesystem.acl.write",
+		"filesystem.acl.read", "filesystem.acl.write", "filesystem.stat",
 	}
 	for _, capability := range newCaps {
 		// Declared by the plugin but not approved by an administrator.
@@ -356,9 +414,34 @@ func TestBrokerFilesystemPermissionsAndACL(t *testing.T) {
 	ctx := context.Background()
 	filePath := filepath.Join(a.DataDir(), "etc", "app.conf")
 
+	// Filesystem stat uses the same read root authorization and symlink
+	// resolution as list/read.
+	scStat := authorized("filesystem.stat")
+	res, e := b.Invoke(ctx, scStat, "filesystem.stat", "stat", map[string]any{"path": filePath})
+	if e != nil {
+		t.Fatalf("filesystem stat: %v", e)
+	}
+	entry, ok := res.(osadapter.FileEntry)
+	if !ok || entry.IsDir || entry.Path != "/etc/app.conf" || entry.Mode != "0640" {
+		t.Fatalf("filesystem stat = %#v, want /etc/app.conf file mode 0640", res)
+	}
+	if _, e := b.Invoke(ctx, scStat, "filesystem.stat", "", map[string]any{"path": filePath}); e != nil {
+		t.Fatalf("filesystem stat default operation: %v", e)
+	}
+	if _, e := b.Invoke(ctx, scStat, "filesystem.stat", "bogus", map[string]any{"path": filePath}); e == nil || e.Code != errs.InvalidArgument {
+		t.Fatalf("invalid filesystem stat operation = %v, want INVALID_ARGUMENT", e)
+	}
+	if _, e := b.Invoke(ctx, scStat, "filesystem.stat", "stat", map[string]any{}); e == nil || e.Code != errs.InvalidArgument {
+		t.Fatalf("filesystem stat missing path = %v, want INVALID_ARGUMENT", e)
+	}
+	outside := filepath.Join(t.TempDir(), "outside.txt")
+	if _, e := b.Invoke(ctx, scStat, "filesystem.stat", "stat", map[string]any{"path": outside}); e == nil || e.Code != errs.CapabilityDenied {
+		t.Fatalf("filesystem stat outside roots = %v, want CAPABILITY_DENIED", e)
+	}
+
 	// Permissions read (explicit operation and default empty operation).
 	scPermRead := authorized("filesystem.permissions.read")
-	res, e := b.Invoke(ctx, scPermRead, "filesystem.permissions.read", "read", map[string]any{"path": filePath})
+	res, e = b.Invoke(ctx, scPermRead, "filesystem.permissions.read", "read", map[string]any{"path": filePath})
 	if e != nil {
 		t.Fatalf("permissions read: %v", e)
 	}
@@ -491,8 +574,9 @@ func TestBrokerFilesystemPermissionsAndACL(t *testing.T) {
 
 func TestRBACNewCapabilities(t *testing.T) {
 	for _, capability := range []string{
+		"system.capabilities.read",
 		"system.disk.read", "system.scheduler.read", "system.scheduler.apply",
-		"filesystem.permissions.read", "filesystem.permissions.write",
+		"filesystem.stat", "filesystem.permissions.read", "filesystem.permissions.write",
 		"filesystem.acl.read", "filesystem.acl.write",
 	} {
 		if !rbac.IsKnown(capability) {
@@ -513,6 +597,9 @@ func TestRBACNewCapabilities(t *testing.T) {
 	}
 	if !has("filesystem.permissions.read", readonly) || !has("filesystem.acl.read", readonly) {
 		t.Errorf("readonly role should include permission and ACL reads: %v", readonly)
+	}
+	if !has("system.capabilities.read", readonly) || !has("filesystem.stat", readonly) {
+		t.Errorf("readonly role should include system capabilities and filesystem stat: %v", readonly)
 	}
 	if has("filesystem.permissions.write", readonly) || has("filesystem.acl.write", readonly) {
 		t.Errorf("readonly role must not include permission or ACL writes: %v", readonly)

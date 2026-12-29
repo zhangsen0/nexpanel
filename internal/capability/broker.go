@@ -101,6 +101,13 @@ func (b *Broker) Invoke(ctx context.Context, sc Context, capability, operation s
 	switch capability {
 	case "system.info.read":
 		return b.Adapter.Identity(ctx)
+	case "system.capabilities.read":
+		switch operation {
+		case "", "list":
+			return b.Adapter.Capabilities(ctx)
+		default:
+			return nil, errs.Invalid("未知系统能力读取操作")
+		}
 	case "system.metrics.read":
 		return b.Adapter.Metrics(ctx)
 	case "system.disk.read":
@@ -175,11 +182,18 @@ func (b *Broker) Invoke(ctx context.Context, sc Context, capability, operation s
 			return nil, errs.Invalid("未知计划任务变更操作")
 		}
 	case "package.query":
-		name := stringArg(args, "name", "")
-		if name == "" {
-			return nil, errs.Invalid("包名不能为空")
+		switch operation {
+		case "", "query":
+			name := stringArg(args, "name", "")
+			if name == "" {
+				return nil, errs.Invalid("包名不能为空")
+			}
+			return b.Adapter.PackageQuery(ctx, name)
+		case "managers", "list":
+			return b.Adapter.PackageManagers(ctx)
+		default:
+			return nil, errs.Invalid("未知软件包查询操作")
 		}
-		return b.Adapter.PackageQuery(ctx, name)
 	case "package.install":
 		if !b.AllowPackageInstall {
 			return nil, errs.New(errs.Unsupported, "管理员未启用软件安装能力")
@@ -189,7 +203,7 @@ func (b *Broker) Invoke(ctx context.Context, sc Context, capability, operation s
 			return nil, errs.Invalid("包名不能为空")
 		}
 		return b.Adapter.PackageInstall(ctx, name)
-	case "filesystem.list", "filesystem.read", "filesystem.write", "filesystem.mkdir",
+	case "filesystem.list", "filesystem.stat", "filesystem.read", "filesystem.write", "filesystem.mkdir",
 		"filesystem.delete", "filesystem.rename",
 		"filesystem.permissions.read", "filesystem.permissions.write",
 		"filesystem.acl.read", "filesystem.acl.write":
@@ -458,6 +472,13 @@ func (b *Broker) filesystem(ctx context.Context, sc Context, capability, operati
 	switch capability {
 	case "filesystem.list":
 		return b.Adapter.FilesystemList(ctx, clean)
+	case "filesystem.stat":
+		switch operation {
+		case "", "stat":
+			return b.Adapter.FilesystemStat(ctx, clean)
+		default:
+			return nil, errs.Invalid("未知文件状态操作")
+		}
 	case "filesystem.read":
 		offset := int64(intArg(args, "offset", 0))
 		if offset < 0 {

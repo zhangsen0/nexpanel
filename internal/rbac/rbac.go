@@ -26,6 +26,7 @@ type User struct {
 // capabilities for their own use, but only these can reach the core host.
 var Capabilities = []string{
 	"system.info.read",
+	"system.capabilities.read",
 	"system.metrics.read",
 	"system.disk.read",
 	"system.process.read",
@@ -41,6 +42,7 @@ var Capabilities = []string{
 	"package.query",
 	"package.install",
 	"filesystem.list",
+	"filesystem.stat",
 	"filesystem.read",
 	"filesystem.write",
 	"filesystem.mkdir",
@@ -89,11 +91,11 @@ func KnownSet() map[string]bool {
 }
 
 var readOnlyCaps = []string{
-	"system.info.read", "system.metrics.read", "system.process.read",
+	"system.info.read", "system.capabilities.read", "system.metrics.read", "system.process.read",
 	"system.disk.read",
 	"system.service.read", "system.network.read", "system.firewall.read",
 	"system.scheduler.read",
-	"package.query", "filesystem.list", "filesystem.read", "tasks.read",
+	"package.query", "filesystem.list", "filesystem.stat", "filesystem.read", "tasks.read",
 	"filesystem.permissions.read", "filesystem.acl.read",
 	"logs.read", "market.read", "plugin.read", "plugin.invoke", "update.read",
 	"system.settings.read",

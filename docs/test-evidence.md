@@ -246,6 +246,9 @@ plugins only need plugin code and capability declarations:
   `system.scheduler.apply`, and `confirm`/`rollback` operations under
   `system.network.apply` and `system.firewall.apply`. RBAC and
   `sdk/host-api.schema.json` / `sdk/host_api.md` were updated and tested.
+  The final exposure pass also added `system.capabilities.read`,
+  `filesystem.stat`, and `package.query` operation `managers` (with `query`
+  kept as the default), so every OSAdapter method is reachable by plugins.
 - `panel.jobs.enqueue` now supports recurring plugin jobs: 5-field cron, common
   `@hourly/@daily/@weekly/@monthly/@yearly` macros and `@every <duration>`,
   persisted across restart and cancellable like normal jobs. The

@@ -34,11 +34,12 @@ func TestSchemaLoads(t *testing.T) {
 		}
 	}
 	wantCaps := []string{
-		"system.info.read", "system.metrics.read", "system.disk.read", "system.process.read", "system.process.signal",
+		"system.info.read", "system.capabilities.read", "system.metrics.read", "system.disk.read",
+		"system.process.read", "system.process.signal",
 		"system.service.read", "system.service.control", "system.network.read", "system.network.apply",
 		"system.firewall.read", "system.firewall.apply", "package.query", "package.install",
 		"system.scheduler.read", "system.scheduler.apply",
-		"filesystem.list", "filesystem.read", "filesystem.write", "filesystem.mkdir",
+		"filesystem.list", "filesystem.stat", "filesystem.read", "filesystem.write", "filesystem.mkdir",
 		"filesystem.delete", "filesystem.rename",
 		"filesystem.permissions.read", "filesystem.permissions.write",
 		"filesystem.acl.read", "filesystem.acl.write",
@@ -154,6 +155,37 @@ func TestSchemaOperationsAndPermissions(t *testing.T) {
 	aclWrite, _ := s.Capability("filesystem.acl.write")
 	if len(aclWrite.Operations) != 1 || aclWrite.Operations[0].Name != "write" {
 		t.Fatalf("filesystem.acl.write operations = %+v", aclWrite.Operations)
+	}
+	capsRead, ok := s.Capability("system.capabilities.read")
+	if !ok || capsRead.Risk != "low" || capsRead.RequiresConfirmation {
+		t.Fatalf("system.capabilities.read = %+v, want low risk without confirmation", capsRead)
+	}
+	capsOps := map[string]bool{}
+	for _, op := range capsRead.Operations {
+		capsOps[op.Name] = true
+	}
+	if !capsOps["list"] {
+		t.Fatalf("system.capabilities.read missing list operation: %+v", capsRead.Operations)
+	}
+	stat, ok := s.Capability("filesystem.stat")
+	if !ok || stat.Risk != "low" || stat.RequiresConfirmation {
+		t.Fatalf("filesystem.stat = %+v, want low risk without confirmation", stat)
+	}
+	if len(stat.Operations) != 1 || stat.Operations[0].Name != "stat" {
+		t.Fatalf("filesystem.stat operations = %+v", stat.Operations)
+	}
+	pkgQuery, ok := s.Capability("package.query")
+	if !ok {
+		t.Fatal("package.query missing")
+	}
+	pkgOps := map[string]bool{}
+	for _, op := range pkgQuery.Operations {
+		pkgOps[op.Name] = true
+	}
+	for _, want := range []string{"query", "managers"} {
+		if !pkgOps[want] {
+			t.Fatalf("package.query missing operation %q", want)
+		}
 	}
 }
 
