@@ -93,6 +93,18 @@ fetch() {
     curl -fsSL --retry 3 --connect-timeout 15 --max-time 300 -o "$out" "$url"
 }
 
+detect_public_ip() {
+    for url in https://api.ipify.org https://ifconfig.me/ip https://ipinfo.io/ip; do
+        ip=$(curl -fsSL --max-time 4 "$url" 2>/dev/null | tr -d ' \r\n' || true)
+        case "$ip" in
+            ""|*[!0-9a-fA-F:.]*) continue ;;
+        esac
+        printf '%s\n' "$ip"
+        return 0
+    done
+    return 0
+}
+
 BASE_URL="https://github.com/$REPO/releases/download/v$VERSION"
 ASSET="paneld-linux-$ARCH"
 echo "Downloading NexPanel $VERSION ($ASSET)..."
@@ -166,7 +178,7 @@ EOF
 
 if [ "$EXTERNAL" = 1 ]; then
     if [ -z "$PUBLIC_IP" ]; then
-        PUBLIC_IP=$(curl -fsSL --max-time 4 https://api.ipify.org 2>/dev/null || true)
+        PUBLIC_IP=$(detect_public_ip)
     fi
     if [ "$CUSTOM_TLS" = 1 ]; then
         [ -f "$TLS_CERT" ] || fail "TLS certificate not found: $TLS_CERT"
