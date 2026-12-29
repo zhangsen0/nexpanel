@@ -2768,8 +2768,8 @@
     if (!identity || typeof identity !== "object") return;
     var host = firstString(identity, ["hostname", "host", "host_name"]);
     if (host) setHostChip(host);
-    var version = firstString(identity, ["panel_version", "core_version", "version"]);
-    if (version) setVersionLabel(version);
+    // Do not read identity.version here: it is the OS distribution version,
+    // not the panel version. The sidebar version comes from /bootstrap.
   }
 
   async function loadHostIdentity() {

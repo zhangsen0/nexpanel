@@ -6,6 +6,8 @@
 
 ![首页概览](docs/screenshots/dashboard.png)
 
+![插件市场](docs/screenshots/market.png)
+
 ## 特性
 
 - **单二进制、零第三方 Go 依赖**：`CGO_ENABLED=0`，Go 标准库即可构建。
