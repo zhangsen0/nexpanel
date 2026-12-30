@@ -84,7 +84,7 @@ End-to-end install against the live GitHub market repository:
 
 ```text
 POST /api/v1/market/refresh
- -> {"sources":[{"id":"official","ok":true,"plugins":1}]}
+ -> {"sources":[{"id":"official","ok":true,"plugins":12}]}
 
 POST /api/v1/market/plugins/example.hello/install
  {"version":"1.0.0","approve_capabilities":true}
@@ -182,6 +182,28 @@ setup and first service start.
   config (`download.proxies`) and supports `NEXPANEL_PREINSTALL=0` to skip the
   automatic preinstall step. The preinstall path was also covered by a unit
   test for completed per-ID markers.
+
+
+### Merged official market repository
+
+The former standalone `zhangsen0/nexpanel-market` repository was merged into the
+plugin monorepo:
+
+* `index.json`, `categories.json`, `plugins/*.json` market records,
+  `signatures/`, `schemas/`, `scripts/validate_market.py` and the
+  `validate-market` workflow now live at the root of
+  `zhangsen0/nexpanel-plugins`;
+* the merged market validator downloaded and verified all 12 signed packages;
+  plugin CI and the merged `Validate market` workflow both passed;
+* the core default official source now points at
+  `https://github.com/zhangsen0/nexpanel-plugins` (root `index.json`), and
+  existing installations migrate the persisted official source URL on startup;
+* the 62 panel's `/api/v1/market/sources` reported the merged repository URL
+  after upgrade, a refresh returned all 12 market plugins, and its nine
+  installed plugins remained active;
+* after verification, the old `zhangsen0/nexpanel-market` repository was
+  deleted (GitHub API returned 404); a local git history bundle was retained
+  outside the repositories at `/home/agent/nexpanel-market-history.bundle`.
 
 ## Memory
 
