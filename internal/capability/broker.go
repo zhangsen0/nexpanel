@@ -405,6 +405,11 @@ func (b *Broker) Invoke(ctx context.Context, sc Context, capability, operation s
 				return nil, errs.New(errs.Unsupported, "插件管理不可用")
 			}
 			return b.Plugins.SetEnabled(ctx, sc, stringArg(args, "plugin_id", ""), false)
+		case "uninstall":
+			if b.Plugins == nil {
+				return nil, errs.New(errs.Unsupported, "插件管理不可用")
+			}
+			return b.Plugins.Remove(ctx, stringArg(args, "plugin_id", ""))
 		default:
 			return nil, errs.Invalid("未知插件更新操作")
 		}

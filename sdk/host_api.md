@@ -68,7 +68,7 @@ Declaring a capability in plugin.json is a request, not a grant. Installation re
 | `market.manage` | medium | false |  | linux/amd64, linux/arm64, windows/amd64 | `add_source` `remove_source` |
 | `market.refresh` | low | false |  | linux/amd64, linux/arm64, windows/amd64 | `refresh` |
 | `plugin.install` | high | true |  | linux/amd64, linux/arm64, windows/amd64 | `install` |
-| `plugin.update` | high | true |  | linux/amd64, linux/arm64, windows/amd64 | `update` `rollback` `enable` `disable` |
+| `plugin.update` | high | true |  | linux/amd64, linux/arm64, windows/amd64 | `update` `rollback` `enable` `disable` `uninstall` |
 | `plugin.read` | low | false |  | linux/amd64, linux/arm64, windows/amd64 | `list` `get` |
 | `update.read` | low | false |  | linux/amd64, linux/arm64, windows/amd64 | `check` |
 | `update.apply` | high | true |  | linux/amd64, linux/arm64, windows/amd64 | `apply` |
@@ -1073,6 +1073,11 @@ Operations:
           }`
   - Errors: `CAPABILITY_DENIED`, `NOT_FOUND`, `CONFLICT`
 - `disable` — Disable an installed plugin.
+  - Example args: `{
+            "plugin_id": "web.nginx-manager"
+          }`
+  - Errors: `CAPABILITY_DENIED`, `NOT_FOUND`, `CONFLICT`
+- `uninstall` — Uninstall an installed non-builtin plugin. Builtin core plugins are protected; dependents block removal. Plugin data is preserved.
   - Example args: `{
             "plugin_id": "web.nginx-manager"
           }`

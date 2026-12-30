@@ -188,7 +188,7 @@ func TestSchemaOperationsAndPermissions(t *testing.T) {
 	for _, op := range pc.Operations {
 		pcOps[op.Name] = true
 	}
-	for _, want := range []string{"update", "rollback"} {
+	for _, want := range []string{"update", "rollback", "uninstall"} {
 		if !pcOps[want] {
 			t.Fatalf("plugin.update missing operation %q", want)
 		}

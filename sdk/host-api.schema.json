@@ -2108,6 +2108,31 @@
             "NOT_FOUND",
             "CONFLICT"
           ]
+        },
+        {
+          "name": "uninstall",
+          "description": "Uninstall an installed non-builtin plugin. Builtin core plugins are protected; dependents block removal. Plugin data is preserved.",
+          "args_schema": {
+            "type": "object",
+            "properties": {
+              "plugin_id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "plugin_id"
+            ],
+            "additionalProperties": false
+          },
+          "returns": "map",
+          "example_args": {
+            "plugin_id": "web.nginx-manager"
+          },
+          "errors": [
+            "CAPABILITY_DENIED",
+            "NOT_FOUND",
+            "CONFLICT"
+          ]
         }
       ],
       "examples": [

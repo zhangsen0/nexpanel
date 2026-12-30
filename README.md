@@ -215,6 +215,7 @@ CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build ./cmd/paneld
 - CSP 对插件 UI 采用 `sandbox allow-scripts` 与受限静态源；插件通过 Shell Bridge 和核心鉴权访问业务，不获取 Cookie/CSRF。
 - 插件 UI 的 CSP 为 `connect-src 'none'`；`filesystem.transfer`/`backup.transfer` 签发的流式 URL 可通过 Shell Bridge 或顶层浏览器导航使用，后端提供 `GET|PUT /api/v1/transfers/{token}` 接口。
 - 核心提供 `logs.read` 结构化日志读取与 `ssh.session` 真实 PTY/OpenSSH 会话能力（`v0.1.1` 起），用于日志中心与 WebSSH 网页终端插件。
+- `plugin.update` Host API 支持 `uninstall` 操作（`v0.1.2` 起），插件中心可卸载非核心插件；`core.*` 与内置插件受保护不可卸载，卸载时保留插件数据。
 
 ## License
 

@@ -1008,3 +1008,35 @@ func TestBrokerAuthorizeFilePath(t *testing.T) {
 		t.Fatalf("authorize empty path = %v, want INVALID_ARGUMENT", e)
 	}
 }
+
+type fakePluginOps struct{ removed string }
+
+func (f *fakePluginOps) List(ctx context.Context) (any, *errs.Error)           { return []any{}, nil }
+func (f *fakePluginOps) Get(ctx context.Context, id string) (any, *errs.Error) { return nil, nil }
+func (f *fakePluginOps) Rollback(ctx context.Context, sc Context, id string) (any, *errs.Error) {
+	return nil, nil
+}
+func (f *fakePluginOps) SetEnabled(ctx context.Context, sc Context, id string, enabled bool) (any, *errs.Error) {
+	return nil, nil
+}
+func (f *fakePluginOps) Remove(ctx context.Context, id string) (any, *errs.Error) {
+	f.removed = id
+	return map[string]any{"id": id, "removed": true}, nil
+}
+
+func TestBrokerPluginUninstallOperation(t *testing.T) {
+	b, _ := newTestBroker(t)
+	ops := &fakePluginOps{}
+	b.Plugins = ops
+	res, e := b.Invoke(context.Background(), authorized("plugin.update"), "plugin.update", "uninstall", map[string]any{"plugin_id": "web.site-manager"})
+	if e != nil {
+		t.Fatalf("plugin.update uninstall: %v", e)
+	}
+	if ops.removed != "web.site-manager" {
+		t.Fatalf("removed = %q, want web.site-manager", ops.removed)
+	}
+	m, ok := res.(map[string]any)
+	if !ok || m["removed"] != true {
+		t.Fatalf("uninstall result = %#v", res)
+	}
+}

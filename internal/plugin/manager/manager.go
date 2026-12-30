@@ -588,8 +588,8 @@ func (m *Manager) Remove(ctx context.Context, id string) (map[string]any, *errs.
 	if e == nil {
 		return nil, errs.New(errs.NotFound, "插件不存在")
 	}
-	if e.Builtin {
-		return nil, errs.New(errs.Conflict, "内置插件不可卸载")
+	if e.Builtin || strings.HasPrefix(id, "core.") {
+		return nil, errs.New(errs.Conflict, "核心插件不可卸载")
 	}
 	if dep := m.providerRequiredByLocked(e); dep != nil {
 		return nil, errs.New(errs.Conflict, fmt.Sprintf("插件 %s 提供的系统能力仍被插件 %s 使用，不能卸载", id, dep.Manifest.ID))
