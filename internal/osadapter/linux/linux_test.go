@@ -662,7 +662,15 @@ func TestPackageInstallAllowlist(t *testing.T) {
 func TestFirewallStatusWithFakeNft(t *testing.T) {
 	tools := t.TempDir()
 	writeTool(t, tools, "nft", `#!/bin/sh
-printf '%s\n' '{"nftables":[{"metainfo":{"version":"1.0.9"}},{"rule":{"family":"inet","table":"filter","chain":"input"}},{"rule":{"family":"inet","table":"filter","chain":"output"}}]}'
+cat <<'NFT'
+table ip filter {
+	chain INPUT {
+		type filter hook input priority filter; policy accept;
+		meta l4proto tcp ip saddr 74.162.106.25 tcp dport 22 counter packets 0 bytes 0 reject
+		meta l4proto udp ip saddr 74.162.106.25 udp dport 53 accept comment "dns"
+	}
+}
+NFT
 `)
 	a := New(Options{ToolDirs: []string{tools}})
 	info, e := a.FirewallStatus(context.Background())
@@ -671,6 +679,13 @@ printf '%s\n' '{"nftables":[{"metainfo":{"version":"1.0.9"}},{"rule":{"family":"
 	}
 	if info.Backend != "nftables" || !info.Enabled || len(info.Rules) != 2 {
 		t.Fatalf("firewall = %+v", info)
+	}
+	nftRule, ok := info.Rules[0].(map[string]any)
+	if !ok || nftRule["action"] != "reject" || nftRule["protocol"] != "tcp" || nftRule["port"] != "22" || nftRule["source"] != "74.162.106.25" || nftRule["chain"] != "INPUT" {
+		t.Fatalf("nft parsed rule = %#v", info.Rules[0])
+	}
+	if second, ok := info.Rules[1].(map[string]any); !ok || second["action"] != "accept" || second["port"] != "53" || second["comment"] != "dns" {
+		t.Fatalf("nft parsed second rule = %#v", info.Rules[1])
 	}
 	// iptables parsing.
 	ipTools := t.TempDir()

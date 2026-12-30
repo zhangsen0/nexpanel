@@ -4,7 +4,6 @@ package linux
 
 import (
 	"context"
-	"encoding/json"
 	"strings"
 
 	"github.com/zhangsen0/nexpanel/internal/errs"
@@ -44,11 +43,11 @@ func (a *Adapter) FirewallStatus(ctx context.Context) (contract.FirewallInfo, *e
 	}
 	switch backend.name {
 	case "nftables":
-		res, e := a.runCommand(ctx, contract.CapFirewallStatus, backend.tool, []string{"-j", "list", "ruleset"}, 0)
+		res, e := a.runCommand(ctx, contract.CapFirewallStatus, backend.tool, []string{"list", "ruleset"}, 0)
 		if e != nil {
 			return contract.FirewallInfo{}, e
 		}
-		rules := parseNftRuleset(res.Stdout)
+		rules := parseNftRuleset(string(res.Stdout))
 		return contract.FirewallInfo{Backend: "nftables", Enabled: len(rules) > 0, Rules: rules}, nil
 	case "iptables":
 		res, e := a.runCommand(ctx, contract.CapFirewallStatus, backend.tool, []string{"-S"}, 0)
@@ -83,28 +82,151 @@ func (a *Adapter) FirewallStatus(ctx context.Context) (contract.FirewallInfo, *e
 	}
 }
 
-func parseNftRuleset(data []byte) []any {
-	var doc struct {
-		Nftables []json.RawMessage `json:"nftables"`
-	}
-	if err := json.Unmarshal(data, &doc); err != nil {
-		return []any{}
-	}
-	rules := make([]any, 0, len(doc.Nftables))
-	for _, raw := range doc.Nftables {
-		var item any
-		if err := json.Unmarshal(raw, &item); err != nil {
+// parseNftRuleset converts human-readable `nft list ruleset` output into a
+// flat, backend-neutral summary. Older nft releases (notably 0.9.8) emit
+// unusable "xt": null entries for xt-compat rules in JSON mode, so the text
+// form is parsed instead; raw command output is never exposed as an API value.
+func parseNftRuleset(output string) []any {
+	rules := make([]any, 0, 16)
+	family, table, chain := "", "", ""
+	depth := 0
+	for _, raw := range strings.Split(output, "\n") {
+		line := strings.TrimSpace(raw)
+		if line == "" {
 			continue
 		}
-		// Skip metainfo objects; they are not rules.
-		if m, ok := item.(map[string]any); ok {
-			if _, meta := m["metainfo"]; meta {
-				continue
+		if strings.HasPrefix(line, "table ") && strings.HasSuffix(line, "{") {
+			fields := strings.Fields(line)
+			if len(fields) >= 3 {
+				family, table = fields[1], fields[2]
 			}
+			depth++
+			continue
 		}
-		rules = append(rules, item)
+		if strings.HasPrefix(line, "chain ") && strings.HasSuffix(line, "{") {
+			fields := strings.Fields(line)
+			if len(fields) >= 2 {
+				chain = fields[1]
+			}
+			depth++
+			continue
+		}
+		if strings.HasSuffix(line, "{") {
+			depth++
+			continue
+		}
+		if line == "}" || strings.HasPrefix(line, "}") {
+			if depth > 0 {
+				depth--
+			}
+			if depth <= 1 {
+				chain = ""
+			}
+			if depth == 0 {
+				family, table = "", ""
+			}
+			continue
+		}
+		if chain == "" || strings.HasPrefix(line, "type ") || strings.HasPrefix(line, "policy ") {
+			continue
+		}
+		rule := parseNFTRuleLine(line)
+		if family != "" {
+			rule["family"] = family
+		}
+		if table != "" {
+			rule["table"] = table
+		}
+		rule["chain"] = chain
+		rules = append(rules, rule)
 	}
 	return rules
+}
+
+func parseNFTRuleLine(line string) map[string]any {
+	rule := map[string]any{}
+	fields := strings.Fields(line)
+	for i := 0; i < len(fields); i++ {
+		f := fields[i]
+		switch f {
+		case "l4proto":
+			if i+1 < len(fields) {
+				rule["protocol"] = strings.ToLower(strings.Trim(fields[i+1], "{},;"))
+				i++
+			}
+		case "ip", "ip6":
+			if i+2 < len(fields) && (fields[i+1] == "saddr" || fields[i+1] == "daddr") {
+				key := "source"
+				if fields[i+1] == "daddr" {
+					key = "destination"
+				}
+				val, next := nftTokenValue(fields, i+2)
+				if val != "" {
+					rule[key] = val
+				}
+				i = next
+			}
+		case "tcp", "udp", "icmp", "icmpv6", "sctp":
+			if _, ok := rule["protocol"]; !ok {
+				rule["protocol"] = f
+			}
+			if i+1 < len(fields) && (fields[i+1] == "dport" || fields[i+1] == "sport") {
+				val, next := nftTokenValue(fields, i+2)
+				if val != "" {
+					rule["port"] = val
+				}
+				i = next
+			}
+		case "dport", "sport":
+			val, next := nftTokenValue(fields, i+1)
+			if val != "" {
+				rule["port"] = val
+			}
+			i = next
+		case "accept", "drop", "reject", "return", "masquerade", "queue":
+			rule["action"] = f
+		case "jump", "goto":
+			if i+1 < len(fields) {
+				rule["action"] = f
+				rule["target"] = strings.Trim(fields[i+1], ";")
+				i++
+			}
+		case "comment":
+			if i+1 < len(fields) {
+				rest := strings.Join(fields[i+1:], " ")
+				if strings.HasPrefix(rest, "\"") {
+					if end := strings.Index(rest[1:], "\""); end >= 0 {
+						rule["comment"] = rest[1 : end+1]
+						i = len(fields)
+					}
+				}
+			}
+		}
+	}
+	return rule
+}
+
+func nftTokenValue(fields []string, idx int) (string, int) {
+	if idx >= len(fields) {
+		return "", idx
+	}
+	if fields[idx] == "{" {
+		var parts []string
+		j := idx + 1
+		for ; j < len(fields); j++ {
+			tok := fields[j]
+			if strings.Contains(tok, "}") {
+				tok = strings.Trim(tok, "},;")
+				if tok != "" {
+					parts = append(parts, tok)
+				}
+				break
+			}
+			parts = append(parts, strings.Trim(tok, ","))
+		}
+		return strings.Join(parts, ","), j
+	}
+	return strings.Trim(fields[idx], "{};,()"), idx
 }
 
 func parseIptablesRules(output string) []any {

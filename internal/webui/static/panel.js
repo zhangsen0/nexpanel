@@ -4728,7 +4728,9 @@
       small: true,
       title: "在新标签页中打开插件页面",
       onClick: function () {
-        var url = "/plugins/" + encodeURIComponent(info.pluginId) + "/ui/index.html?route=" + encodeURIComponent(info.routeId);
+        // Open the full panel shell on the plugin route so the iframe bridge,
+        // session, theme and navigation are available in the new window.
+        var url = "/#/plugins/" + encodeURIComponent(info.pluginId) + "/" + encodeURIComponent(info.routeId);
         window.open(url, "_blank", "noopener,noreferrer");
       }
     });
