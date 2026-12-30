@@ -19,9 +19,10 @@
   var APP_NAME = "NexPanel";
   var PROTOCOL = 1;
   var PLUGIN_ID_RE = /^[a-z0-9][a-z0-9._-]{1,127}$/;
-  var SHELL_ROUTE_SET = new Set(["/", "/market", "/settings", "/tasks", "/users"]);
+  var SHELL_ROUTE_SET = new Set(["/", "/home", "/market", "/settings", "/tasks", "/users"]);
   var SHELL_PAGES = {
     "/": { title: "首页", icon: "home" },
+    "/home": { title: "首页", icon: "home" },
     "/market": { title: "插件市场", icon: "store" },
     "/settings": { title: "系统设置", icon: "settings" },
     "/tasks": { title: "任务中心", icon: "task" },
@@ -2850,9 +2851,9 @@
   }
 
   function fallbackHomeRoute() {
-    // No plugin is bundled with the core. Until the optional dashboard plugin
-    // is installed, the home target is the built-in plugin market page.
-    return "/market";
+    // Built-in shell dashboard. An installed core.dashboard plugin can still
+    // override the home target through navigation metadata.
+    return "/home";
   }
 
   function fallbackNavigation() {
@@ -3290,11 +3291,125 @@
         });
         tabEl.appendChild(closeBtn);
       }
+      tabEl.addEventListener("contextmenu", function (ev) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        openTabContextMenu(ev.clientX, ev.clientY, tab);
+      });
       bar.appendChild(tabEl);
     });
   }
 
+  var tabContextMenuEl = null;
+  var tabContextMenuBound = false;
+
+  function closeTabContextMenu() {
+    if (!tabContextMenuEl) return;
+    var current = tabContextMenuEl;
+    tabContextMenuEl = null;
+    if (current.parentNode) current.parentNode.removeChild(current);
+  }
+
+  function bindTabContextMenuEvents() {
+    if (tabContextMenuBound) return;
+    tabContextMenuBound = true;
+    document.addEventListener("pointerdown", function (ev) {
+      if (tabContextMenuEl && !tabContextMenuEl.contains(ev.target)) closeTabContextMenu();
+    }, true);
+    document.addEventListener("keydown", function (ev) {
+      if (!tabContextMenuEl) return;
+      var key = ev.key || "";
+      if (key === "Escape") {
+        ev.preventDefault();
+        ev.stopPropagation();
+        closeTabContextMenu();
+        return;
+      }
+      if (key !== "ArrowDown" && key !== "ArrowUp" && key !== "Home" && key !== "End") return;
+      var items = Array.prototype.slice.call(tabContextMenuEl.querySelectorAll(".tab-menu-item:not(:disabled)"));
+      if (!items.length) return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      var idx = items.indexOf(document.activeElement);
+      if (key === "Home") idx = 0;
+      else if (key === "End") idx = items.length - 1;
+      else if (key === "ArrowDown") idx = idx < 0 ? 0 : (idx + 1) % items.length;
+      else idx = idx <= 0 ? items.length - 1 : idx - 1;
+      items[idx].focus();
+    }, true);
+    window.addEventListener("resize", closeTabContextMenu);
+    window.addEventListener("blur", closeTabContextMenu);
+    document.addEventListener("scroll", closeTabContextMenu, true);
+  }
+
+  function openTabContextMenu(x, y, tab) {
+    if (!tab) return;
+    bindTabContextMenuEvents();
+    closeTabContextMenu();
+    var closableCount = state.tabs.filter(function (t) { return !t.home; }).length;
+    var otherCount = closableCount - (tab.home ? 0 : 1);
+    var menu = h("div", { class: "tab-menu", attrs: { role: "menu", "aria-label": "标签页操作" } });
+    function addItem(label, iconName, options, action) {
+      options = options || {};
+      var attrs = { role: "menuitem" };
+      if (options.disabled) attrs.disabled = true;
+      var btn = h("button", {
+        type: "button",
+        class: "tab-menu-item" + (options.danger ? " danger" : ""),
+        attrs: attrs
+      });
+      btn.appendChild(icon(iconName, 15));
+      btn.appendChild(h("span", { class: "tab-menu-label", text: label }));
+      btn.addEventListener("click", function () {
+        closeTabContextMenu();
+        action();
+      });
+      menu.appendChild(btn);
+    }
+    addItem("关闭", "x", { disabled: !!tab.home }, function () { closeTab(tab.route); });
+    addItem("关闭其他", "boxes", { disabled: otherCount <= 0 }, function () {
+      closeTabsExcept(tab.home ? "" : tab.route);
+    });
+    if (menu.children.length) menu.appendChild(h("div", { class: "tab-menu-sep", attrs: { role: "separator" } }));
+    addItem("关闭所有", "trash", { disabled: closableCount <= 0, danger: true }, function () {
+      closeTabsExcept("");
+    });
+    document.body.appendChild(menu);
+    menu.style.left = "0px";
+    menu.style.top = "0px";
+    var rect = menu.getBoundingClientRect();
+    var left = Math.max(8, Math.min(x, window.innerWidth - rect.width - 8));
+    var top = y;
+    if (top + rect.height > window.innerHeight - 8) top = Math.max(8, y - rect.height);
+    menu.style.left = left + "px";
+    menu.style.top = top + "px";
+    tabContextMenuEl = menu;
+    var first = menu.querySelector(".tab-menu-item:not(:disabled)");
+    if (first) {
+      try { first.focus({ preventScroll: true }); } catch (e) { /* ignore */ }
+    }
+  }
+
+  function closeTabsExcept(keepRoute) {
+    var homeRoute = state.homeTarget || fallbackHomeRoute();
+    var hasKeep = !!keepRoute && keepRoute !== homeRoute;
+    state.tabs = state.tabs.filter(function (tab) {
+      return tab.home || (hasKeep && tab.route === keepRoute);
+    });
+    var hadHome = state.tabs.some(function (tab) { return tab.home; });
+    if (!hadHome) {
+      state.tabs.unshift({ route: homeRoute, title: "首页", icon: "home", home: true });
+    }
+    persistTabs();
+    var activeStillOpen = state.tabs.some(function (tab) {
+      return tab.home ? state.activeRoute === homeRoute : tab.route === state.activeRoute;
+    });
+    renderTabs();
+    if (!activeStillOpen) go(hasKeep ? keepRoute : homeRoute);
+  }
+
   function closeTab(route) {
+    closeTabContextMenu();
     var index = -1;
     for (var i = 0; i < state.tabs.length; i++) {
       if (!state.tabs[i].home && state.tabs[i].route === route) {
@@ -3713,6 +3828,7 @@
       return;
     }
     state.routeToken++;
+    closeTabContextMenu();
     unmountPage();
     state.activeRoute = route;
     var info = resolvePageInfo(route);
@@ -3741,6 +3857,7 @@
     try {
       if (info.kind === "plugin") cleanup = mountPluginPage(pageRoot, info, route);
       else if (info.kind === "notfound") cleanup = mountNotFoundPage(pageRoot, route);
+      else if (route === "/home") cleanup = mountHomePage(pageRoot);
       else if (route === "/market") cleanup = mountMarketPage(pageRoot);
       else if (route === "/settings") cleanup = mountSettingsPage(pageRoot);
       else if (route === "/tasks") cleanup = mountTaskCenterPage(pageRoot);
@@ -5028,6 +5145,503 @@
     document.body.appendChild(dlg);
     dlg.open();
     return dlg;
+  }
+
+  function mountHomePage(pageRoot) {
+    var controller = new AbortController();
+    var disposed = false;
+    var local = { seq: 0, loading: false, lastUpdated: null, metrics: null, identity: null, plugins: null, tasks: null, timer: null };
+
+    function greetingText() {
+      var hour = new Date().getHours();
+      if (hour < 6) return "夜深了";
+      if (hour < 11) return "上午好";
+      if (hour < 14) return "中午好";
+      if (hour < 18) return "下午好";
+      return "晚上好";
+    }
+    function safeGet(path) {
+      return apiGet(path, { signal: controller.signal }).catch(function (err) {
+        if (isAbort(err)) throw err;
+        if (err && err.name === "ApiError" && err.status === 401) throw err;
+        return null;
+      });
+    }
+    function pctTone(pct) {
+      if (!Number.isFinite(pct)) return { tone: "neutral", label: "不可用" };
+      if (pct >= 90) return { tone: "danger", label: "告警" };
+      if (pct >= 75) return { tone: "warning", label: "偏高" };
+      return { tone: "success", label: "正常" };
+    }
+    function ringColor(key, pct) {
+      if (Number.isFinite(pct) && pct >= 90) return "var(--danger)";
+      if (Number.isFinite(pct) && pct >= 75) return "#f59e0b";
+      if (key === "mem") return "#8b5cf6";
+      if (key === "disk") return "#f59e0b";
+      return "#3b82f6";
+    }
+    function pillClass(tone) {
+      if (tone === "danger") return "home-pill danger";
+      if (tone === "warning") return "home-pill warning";
+      if (tone === "success") return "home-pill success";
+      return "home-pill neutral";
+    }
+
+    var page = h("div", { class: "page home-page" });
+
+    /* ------------------------------ hero ------------------------------ */
+    var user = state.user || {};
+    var displayName = firstString(user, ["display_name", "displayName", "username"]) || "管理员";
+    var heroTitle = h("h1", { class: "home-hero-title", text: greetingText() + "，" + displayName });
+    var heroSub = h("p", { class: "home-hero-sub", text: "正在读取主机信息…" });
+    var heroChips = h("div", { class: "home-hero-chips" });
+    var heroStatusText = h("span", { class: "home-status-text", text: "主机在线" });
+    var refreshBtn = makeBtn("刷新数据", { icon: "refresh", onClick: function () { loadAll(true); } });
+    refreshBtn.classList.add("home-hero-btn");
+    refreshBtn.classList.add("light");
+    var settingsLink = h("a", { class: "btn home-hero-btn light ghost", href: "#/settings" });
+    settingsLink.appendChild(icon("settings", 15));
+    settingsLink.appendChild(h("span", { text: "系统设置" }));
+    var heroActions = h("div", { class: "home-hero-actions" }, refreshBtn, settingsLink);
+    var orbitMain = h("div", { class: "home-orbit-core" });
+    orbitMain.appendChild(icon("server", 34));
+    var orbitDays = h("span", { class: "home-orbit-caption", text: "运行状态" });
+    var orbit = h("div", { class: "home-orbit", attrs: { "aria-hidden": "true" } },
+      h("span", { class: "home-orbit-ring r1" }),
+      h("span", { class: "home-orbit-ring r2" }),
+      orbitMain,
+      orbitDays
+    );
+    var heroLeft = h("div", { class: "home-hero-left" },
+      h("div", { class: "home-hero-badge" },
+        h("span", { class: "home-status-dot" }),
+        h("span", { text: "NEXPANEL · 主机总览" })
+      ),
+      heroTitle,
+      heroSub,
+      heroChips,
+      heroActions
+    );
+    var hero = h("section", { class: "home-hero" },
+      h("div", { class: "home-hero-mesh" }),
+      h("div", { class: "home-hero-glow g1" }),
+      h("div", { class: "home-hero-glow g2" }),
+      heroLeft,
+      orbit
+    );
+    page.appendChild(hero);
+
+    /* ------------------------------ metrics ------------------------------ */
+    function makeMetricCard(key, label, iconName) {
+      var ring = h("div", { class: "home-ring" });
+      var ringVal = h("span", { class: "home-ring-value", text: "—" });
+      ring.appendChild(ringVal);
+      var iconWrap = h("span", { class: "home-metric-icon " + key });
+      iconWrap.appendChild(icon(iconName, 16));
+      var pill = h("span", { class: "home-pill neutral", text: "读取中" });
+      var strong = h("strong", { class: "home-metric-main", text: "—" });
+      var small = h("span", { class: "home-metric-sub", text: "等待数据" });
+      var card = h("section", { class: "home-metric-card" },
+        h("div", { class: "home-metric-top" }, iconWrap, h("span", { class: "home-metric-label", text: label }), pill),
+        h("div", { class: "home-metric-body" }, ring, h("div", { class: "home-metric-detail" }, strong, small))
+      );
+      return { card: card, ring: ring, ringVal: ringVal, pill: pill, strong: strong, small: small, key: key };
+    }
+    var metricCPU = makeMetricCard("cpu", "CPU 使用率", "cpu");
+    var metricMem = makeMetricCard("mem", "内存使用率", "memory");
+    var metricDisk = makeMetricCard("disk", "磁盘使用率", "disk");
+    var uptimeStrong = h("strong", { class: "home-metric-main", text: "—" });
+    var uptimeSmall = h("span", { class: "home-metric-sub", text: "等待数据" });
+    var uptimePill = h("span", { class: "home-pill neutral", text: "读取中" });
+    var uptimeIcon = h("span", { class: "home-metric-icon uptime" });
+    uptimeIcon.appendChild(icon("clock", 16));
+    var uptimeCard = h("section", { class: "home-metric-card" },
+      h("div", { class: "home-metric-top" }, uptimeIcon, h("span", { class: "home-metric-label", text: "运行时间" }), uptimePill),
+      h("div", { class: "home-metric-body" },
+        h("div", { class: "home-kpi-orb" }, icon("activity", 28)),
+        h("div", { class: "home-metric-detail" }, uptimeStrong, uptimeSmall)
+      )
+    );
+    page.appendChild(h("div", { class: "home-metrics" }, metricCPU.card, metricMem.card, metricDisk.card, uptimeCard));
+
+    /* ------------------------------ body layout ------------------------------ */
+    var quickGrid = h("div", { class: "home-quick-grid" });
+    var quickCard = h("section", { class: "home-panel" },
+      h("div", { class: "home-panel-head" },
+        h("div", { class: "home-panel-title-wrap" },
+          h("span", { class: "home-panel-icon blue" }, icon("rocket", 16)),
+          h("h2", { class: "home-panel-title", text: "快捷入口" })
+        ),
+        h("span", { class: "home-panel-note", text: "常用功能一键直达" })
+      ),
+      quickGrid
+    );
+
+    var taskList = h("div", { class: "home-task-list" });
+    var taskCount = h("span", { class: "home-panel-note", text: "加载中" });
+    var tasksLink = h("a", { class: "home-panel-link", href: "#/tasks", text: "查看全部" });
+    var taskCard = h("section", { class: "home-panel" },
+      h("div", { class: "home-panel-head" },
+        h("div", { class: "home-panel-title-wrap" },
+          h("span", { class: "home-panel-icon green" }, icon("task", 16)),
+          h("h2", { class: "home-panel-title", text: "最近任务" }),
+          taskCount
+        ),
+        tasksLink
+      ),
+      taskList
+    );
+
+    function infoRow(label) {
+      var dd = h("dd", { class: "home-info-value", text: "—" });
+      var row = h("div", { class: "home-info-row" }, h("dt", { class: "home-info-label", text: label }), dd);
+      return { row: row, value: dd };
+    }
+    var infoHost = infoRow("主机名");
+    var infoOS = infoRow("操作系统");
+    var infoKernel = infoRow("内核版本");
+    var infoArch = infoRow("系统架构");
+    var infoCPU = infoRow("CPU 核心");
+    var infoLoad = infoRow("平均负载");
+    var infoProc = infoRow("进程数量");
+    var infoNet = infoRow("网络收发");
+    var infoCard = h("section", { class: "home-panel" },
+      h("div", { class: "home-panel-head" },
+        h("div", { class: "home-panel-title-wrap" },
+          h("span", { class: "home-panel-icon violet" }, icon("server", 16)),
+          h("h2", { class: "home-panel-title", text: "系统信息" })
+        ),
+        h("span", { class: "home-panel-tag", text: "实时" })
+      ),
+      h("dl", { class: "home-info-list" }, infoHost.row, infoOS.row, infoKernel.row, infoArch.row, infoCPU.row, infoLoad.row, infoProc.row, infoNet.row)
+    );
+
+    var pluginBig = h("strong", { class: "home-plugin-count", text: "—" });
+    var pluginActive = h("span", { class: "home-plugin-active", text: "等待数据" });
+    var pluginBarFill = h("i", { class: "home-plugin-bar-fill" });
+    var pluginBar = h("div", { class: "home-plugin-bar" }, pluginBarFill);
+    var pluginList = h("div", { class: "home-plugin-list" });
+    var pluginLink = h("a", { class: "btn sm home-plugin-btn", href: "#/plugins/core.plugin-center/installed" });
+    pluginLink.appendChild(icon("plug", 14));
+    pluginLink.appendChild(h("span", { text: "打开插件中心" }));
+    var pluginCard = h("section", { class: "home-panel" },
+      h("div", { class: "home-panel-head" },
+        h("div", { class: "home-panel-title-wrap" },
+          h("span", { class: "home-panel-icon cyan" }, icon("package", 16)),
+          h("h2", { class: "home-panel-title", text: "插件概览" })
+        ),
+        h("span", { class: "home-panel-tag", text: "已安装" })
+      ),
+      h("div", { class: "home-plugin-summary" }, pluginBig, pluginActive),
+      pluginBar,
+      pluginList,
+      pluginLink
+    );
+
+    var leftCol = h("div", { class: "home-col" }, quickCard, taskCard);
+    var rightCol = h("div", { class: "home-col" }, infoCard, pluginCard);
+    page.appendChild(h("div", { class: "home-layout" }, leftCol, rightCol));
+    pageRoot.appendChild(page);
+
+    /* ------------------------------ renderers ------------------------------ */
+    function collectShortcuts() {
+      var list = [];
+      var seenRoutes = new Set();
+      var seenTitles = new Set();
+      if (state.nav && Array.isArray(state.nav.groups)) {
+        state.nav.groups.forEach(function (group) {
+          (group.items || []).forEach(function (item) {
+            if (!item || !item.route || seenRoutes.has(item.route)) return;
+            if (item.route === (state.homeTarget || fallbackHomeRoute())) return;
+            if (item.route === "/" || item.route === "/settings" || item.route === "/tasks" || item.route === "/users") return;
+            if (seenTitles.has(item.title) && item.title !== "插件市场") return;
+            seenRoutes.add(item.route);
+            seenTitles.add(item.title);
+            list.push({ route: item.route, title: item.title, icon: item.icon || "plug", group: group.title || "功能" });
+          });
+        });
+      }
+      var priority = [
+        /\/files/i, /easytier/i, /\/sites/i, /\/terminal/i, /metrics|monitor/i,
+        /\/containers/i, /firewall/i, /\/backup/i, /\/logs/i, /\/services/i,
+        /database|\/db/i, /deploy/i, /\/certs/i, /\/proxy/i, /\/store/i, /\/dns/i
+      ];
+      function rank(route) {
+        for (var i = 0; i < priority.length; i++) if (priority[i].test(route)) return i;
+        return 100;
+      }
+      list.sort(function (a, b) { return rank(a.route) - rank(b.route); });
+      if (list.length < 8) {
+        if (seenRoutes.has("/market") === false) list.push({ route: "/market", title: "插件市场", icon: "store", group: "系统" });
+      }
+      return list.slice(0, 8);
+    }
+
+    function renderShortcuts() {
+      clear(quickGrid);
+      var items = collectShortcuts();
+      if (!items.length) {
+        quickGrid.appendChild(h("div", { class: "home-empty" }, "暂无可用入口"));
+        return;
+      }
+      items.forEach(function (item) {
+        var tile = h("a", { class: "home-quick", href: "#" + item.route });
+        var ic = h("span", { class: "home-quick-icon" });
+        ic.appendChild(icon(item.icon || "plug", 18));
+        var txt = h("span", { class: "home-quick-text" },
+          h("strong", { text: item.title }),
+          h("small", { text: item.group || "功能" })
+        );
+        var arrow = h("span", { class: "home-quick-arrow" });
+        arrow.appendChild(icon("chevron-right", 15));
+        tile.appendChild(ic);
+        tile.appendChild(txt);
+        tile.appendChild(arrow);
+        quickGrid.appendChild(tile);
+      });
+    }
+
+    function renderHero() {
+      renderShortcuts();
+      var ident = local.identity || state.identity || null;
+      var m = local.metrics;
+      var bits = [];
+      if (ident) {
+        var host = firstString(ident, ["hostname", "host", "host_name"]);
+        var osParts = [ident.os, ident.distro, ident.version].filter(Boolean);
+        if (host) bits.push(host);
+        if (osParts.length) bits.push(osParts.join(" "));
+        if (ident.arch) bits.push(ident.arch);
+      }
+      heroSub.textContent = bits.length ? bits.join(" · ") : "轻量、跨平台的主机管理面板";
+      clear(heroChips);
+      function chip(text, iconName) {
+        var c = h("span", { class: "home-hero-chip" });
+        if (iconName) c.appendChild(icon(iconName, 13));
+        c.appendChild(h("span", { text: text }));
+        heroChips.appendChild(c);
+      }
+      if (ident) {
+        if (ident.kernel) chip("内核 " + ident.kernel, "terminal");
+        chip(ident.is_admin ? "管理员权限" : "普通权限", "shield");
+      }
+      if (m) {
+        if (m.process_count) chip("进程 " + formatNumber(m.process_count), "activity");
+        if (m.cpu_count) chip(m.cpu_count + " 核心", "cpu");
+        if (m.uptime_seconds !== undefined) chip("已运行 " + formatDuration(m.uptime_seconds), "clock");
+      }
+      if (local.lastUpdated) chip("更新于 " + formatTime(local.lastUpdated).slice(11), "refresh");
+      heroStatusText.textContent = local.metrics ? "主机在线" : "等待数据";
+      /* update orbit caption */
+      if (m && Number.isFinite(numOr(m.uptime_seconds, NaN))) {
+        var secs = numOr(m.uptime_seconds, 0);
+        var days = Math.floor(secs / 86400);
+        orbitDays.textContent = days > 0 ? "已稳定运行 " + days + " 天" : "已稳定运行 " + formatDuration(secs);
+      } else {
+        orbitDays.textContent = "运行状态";
+      }
+      /* update resource cards */
+      function applyMetric(entry, pct, mainText, subText, available) {
+        var tone = pctTone(pct);
+        entry.pill.className = pillClass(tone.tone);
+        entry.pill.textContent = available ? tone.label : "不可用";
+        entry.strong.textContent = mainText;
+        entry.small.textContent = subText;
+        if (Number.isFinite(pct)) {
+          var clamped = Math.max(0, Math.min(100, pct));
+          entry.ring.style.setProperty("--pct", clamped.toFixed(1));
+          entry.ring.style.setProperty("--ring-color", ringColor(entry.key, pct));
+          entry.ringVal.textContent = Math.round(clamped) + "%";
+        } else {
+          entry.ring.style.setProperty("--pct", "0");
+          entry.ringVal.textContent = "—";
+        }
+      }
+      if (m) {
+        var cpuPct = numOr(m.cpu_percent, NaN);
+        applyMetric(metricCPU, cpuPct, (m.cpu_count || "—") + " 核心",
+          "负载 " + formatNumber(numOr(m.load1, 0), 2) + " / " + formatNumber(numOr(m.load5, 0), 2) + " / " + formatNumber(numOr(m.load15, 0), 2), true);
+        var memPct = numOr(m.mem_percent, NaN);
+        applyMetric(metricMem, memPct, formatBytes(m.mem_used_bytes) + " / " + formatBytes(m.mem_total_bytes),
+          "可用 " + formatBytes(m.mem_available_bytes), true);
+        var diskPct = numOr(m.disk_percent, NaN);
+        var diskTotal = numOr(m.disk_total_bytes, NaN);
+        var diskUsed = numOr(m.disk_used_bytes, NaN);
+        var diskFree = Number.isFinite(diskTotal) && Number.isFinite(diskUsed) ? diskTotal - diskUsed : NaN;
+        applyMetric(metricDisk, diskPct, formatBytes(diskUsed) + " / " + formatBytes(diskTotal),
+          Number.isFinite(diskFree) ? "可用 " + formatBytes(diskFree) : "磁盘容量", true);
+        uptimePill.className = "home-pill success";
+        uptimePill.textContent = "在线";
+        uptimeStrong.textContent = formatDuration(m.uptime_seconds);
+        uptimeSmall.textContent = "进程 " + formatNumber(m.process_count) + " 个 · 负载 " + formatNumber(numOr(m.load1, 0), 2);
+      } else {
+        applyMetric(metricCPU, NaN, "—", "指标接口不可用或当前账户无权限", false);
+        applyMetric(metricMem, NaN, "—", "指标接口不可用或当前账户无权限", false);
+        applyMetric(metricDisk, NaN, "—", "指标接口不可用或当前账户无权限", false);
+        uptimePill.className = "home-pill neutral";
+        uptimePill.textContent = "不可用";
+        uptimeStrong.textContent = "—";
+        uptimeSmall.textContent = "指标接口不可用";
+      }
+      /* system info */
+      if (ident) {
+        infoHost.value.textContent = firstString(ident, ["hostname", "host", "host_name"]) || "—";
+        infoOS.value.textContent = [ident.os, ident.distro, ident.version].filter(Boolean).join(" ") || "—";
+        infoKernel.value.textContent = ident.kernel || "—";
+        infoArch.value.textContent = ident.arch || ident.architecture || "—";
+      }
+      if (m) {
+        infoCPU.value.textContent = m.cpu_count ? m.cpu_count + " 核心" : "—";
+        infoLoad.value.textContent = ["load1", "load5", "load15"].map(function (k) {
+          return formatNumber(numOr(m[k], 0), 2);
+        }).join(" / ");
+        infoProc.value.textContent = formatNumber(m.process_count) + " 个";
+        infoNet.value.textContent = "↓ " + formatBytes(m.net_rx_bytes) + "  ↑ " + formatBytes(m.net_tx_bytes);
+      }
+    }
+
+    function renderTasks() {
+      clear(taskList);
+      var jobs = Array.isArray(local.tasks) ? local.tasks.slice() : [];
+      jobs.sort(function (a, b) {
+        var ta = timeValue(a.created_at || a.updated_at);
+        var tb = timeValue(b.created_at || b.updated_at);
+        if (ta !== tb) return tb - ta;
+        return String(b.id).localeCompare(String(a.id));
+      });
+      if (local.tasks === null) {
+        taskCount.textContent = "暂不可用";
+        taskList.appendChild(h("div", { class: "home-empty" }, "当前账户暂无任务查看权限或任务接口不可用。"));
+        return;
+      }
+      taskCount.textContent = jobs.length ? "共 " + jobs.length + " 项" : "";
+      if (!jobs.length) {
+        taskList.appendChild(h("div", { class: "home-empty" },
+          h("span", { class: "home-empty-icon" }, icon("task", 20)),
+          h("span", { text: "暂无任务记录，后台任务会显示在这里。" })
+        ));
+        return;
+      }
+      jobs.slice(0, 5).forEach(function (job) {
+        var row = h("a", { class: "home-task", href: "#/tasks" });
+        var dot = h("span", { class: "home-task-dot " + String(job.state || "").toLowerCase().replace(/[^a-z_]/g, "") });
+        var main = h("span", { class: "home-task-main" },
+          h("strong", { text: job.handler || job.plugin_id || "任务" }),
+          h("small", { text: [job.plugin_id || "", shortJobId(job.id) || ""].filter(Boolean).join(" · ") })
+        );
+        var badge = stateBadge(job.state);
+        var when = h("span", { class: "home-task-time", text: formatRelative(job.updated_at || job.created_at) || "—" });
+        row.appendChild(dot);
+        row.appendChild(main);
+        row.appendChild(badge);
+        row.appendChild(when);
+        taskList.appendChild(row);
+      });
+    }
+
+    function normalizeInstalledPlugins(raw) {
+      var arr = asArray(raw, ["plugins", "items", "list"]);
+      if (!Array.isArray(raw) && !arr.length && raw && typeof raw === "object" && raw.id) arr = [raw];
+      var out = [];
+      arr.forEach(function (item) {
+        if (!item || typeof item !== "object") return;
+        var m = item.manifest && typeof item.manifest === "object" ? item.manifest : item;
+        var id = firstString(m, ["id"]) || firstString(item, ["id"]);
+        if (!id) return;
+        out.push({
+          id: id,
+          name: firstString(m, ["name"]) || id,
+          version: firstString(m, ["version"]),
+          state: String(item.state || "").toUpperCase(),
+          updated_at: pick(item, ["updated_at", "updatedAt", "installed_at", "installedAt"]) || pick(m, ["updated_at"])
+        });
+      });
+      return out;
+    }
+
+    function renderPlugins() {
+      clear(pluginList);
+      if (local.plugins === null) {
+        pluginBig.textContent = "—";
+        pluginActive.textContent = "插件数据不可用";
+        pluginBarFill.style.width = "0%";
+        pluginList.appendChild(h("div", { class: "home-empty" }, "当前账户暂无插件查看权限或插件接口不可用。"));
+        return;
+      }
+      var installed = local.plugins;
+      var active = installed.filter(function (p) { return p.state === "ACTIVE"; }).length;
+      pluginBig.textContent = installed.length + " 个插件";
+      pluginActive.textContent = active + " 个运行中" + (installed.length - active > 0 ? " · " + (installed.length - active) + " 个未启用" : "");
+      pluginBarFill.style.width = installed.length ? Math.round((active / installed.length) * 100) + "%" : "0%";
+      var recent = installed.slice();
+      recent.sort(function (a, b) { return timeValue(b.updated_at) - timeValue(a.updated_at); });
+      recent.slice(0, 3).forEach(function (p) {
+        var row = h("div", { class: "home-plugin-row" },
+          h("span", { class: "home-plugin-dot" + (p.state === "ACTIVE" ? " active" : "") }),
+          h("span", { class: "home-plugin-name", text: p.name }),
+          h("span", { class: "home-plugin-version", text: p.version ? "v" + p.version : p.id })
+        );
+        pluginList.appendChild(row);
+      });
+    }
+
+    async function loadAll(manual) {
+      if (disposed) return;
+      if (local.loading) return;
+      local.loading = true;
+      var seq = ++local.seq;
+      if (manual) {
+        setButtonBusy(refreshBtn, true, "刷新中…");
+      }
+      try {
+        var results = await Promise.all([
+          safeGet("/system/metrics"),
+          safeGet("/system/identity"),
+          safeGet("/plugins"),
+          safeGet("/tasks")
+        ]);
+        if (disposed || seq !== local.seq) return;
+        local.metrics = results[0] && typeof results[0] === "object" ? results[0] : null;
+        local.identity = results[1] && typeof results[1] === "object" ? results[1] : (state.identity || null);
+        local.plugins = results[2] !== null ? normalizeInstalledPlugins(results[2]) : null;
+        if (results[3] !== null) {
+          var rawJobs = asArray(results[3], ["tasks", "items", "jobs"]);
+          local.tasks = [];
+          rawJobs.forEach(function (raw) {
+            var job = unwrapJob(raw);
+            if (job) local.tasks.push(job);
+          });
+        } else {
+          local.tasks = null;
+        }
+        if (local.identity) state.identity = local.identity;
+        local.lastUpdated = new Date();
+        renderHero();
+        renderTasks();
+        renderPlugins();
+        if (manual) toast("首页数据已刷新", "success", { timeout: 2200 });
+      } catch (err) {
+        if (isAbort(err)) return;
+        if (err && err.name === "ApiError" && err.status === 401) return;
+        if (manual) toast(errorText(err), "danger");
+      } finally {
+        local.loading = false;
+        if (manual) setButtonBusy(refreshBtn, false);
+        if (!disposed && local.lastUpdated) refreshBtn.title = "上次刷新：" + formatTime(local.lastUpdated);
+      }
+    }
+
+    renderShortcuts();
+    renderHero();
+    loadAll(false);
+    local.timer = setInterval(function () {
+      if (!disposed && document.visibilityState === "visible") loadAll(false);
+    }, 15000);
+    return function cleanup() {
+      disposed = true;
+      try { controller.abort(); } catch (e) { /* ignore */ }
+      if (local.timer) clearInterval(local.timer);
+    };
   }
 
   function mountMarketPage(pageRoot) {
