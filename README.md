@@ -176,10 +176,10 @@ NexScript 是开发期语言，仅支持面板插件所需的最小子集（函�
 
 ## 市场与发布
 
-默认官方市场为 `zhangsen0/nexpanel-market`（`NexPanel` GitHub 组织名被其他账号占用，布局与架构中的 `NexPanel/nexpanel-market` 一致）。所有插件源码和发布包位于
-[`zhangsen0/nexpanel-plugins`](https://github.com/zhangsen0/nexpanel-plugins)；市场仓库只保存索引、插件记录和签名，不保存业务源码。
-
-市场仓库包含：
+默认官方市场已合并到插件单仓库
+[`zhangsen0/nexpanel-plugins`](https://github.com/zhangsen0/nexpanel-plugins)：
+插件源码、发布工作流、GitHub Releases 和静态市场元数据统一维护。旧仓库
+`zhangsen0/nexpanel-market` 已停用。市场静态文件位于该仓库根目录，包含：
 
 - `index.json` 与 `signatures/index.json.sig`
 - `plugins/<id>.json` 与 `signatures/plugins/<id>/<version>.json.sig`

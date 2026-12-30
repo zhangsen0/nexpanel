@@ -190,6 +190,24 @@ func (s *MarketService) loadSources() error {
 			if src.TrustKeyID == "" {
 				src.TrustKeyID = s.cfg.OfficialTrustKeyID
 			}
+			// The official market is a platform-defined source. Follow the
+			// binary's configured URL so an existing installation migrates
+			// when the market repository location changes (for example when
+			// static market metadata is merged with the plugin monorepo).
+			changed := false
+			if s.cfg.OfficialMarketRepo != "" && src.RepoURL != s.cfg.OfficialMarketRepo {
+				src.RepoURL = s.cfg.OfficialMarketRepo
+				changed = true
+			}
+			if s.cfg.OfficialMarketRef != "" && src.Ref != s.cfg.OfficialMarketRef {
+				src.Ref = s.cfg.OfficialMarketRef
+				changed = true
+			}
+			if changed {
+				if err := s.st.Put(marketSourcesNS, src.ID, src); err != nil {
+					return err
+				}
+			}
 		}
 		st, e := s.buildSource(src)
 		if e != nil {

@@ -61,7 +61,7 @@ prepare-publish --key-file`) can also sign package descriptors offline.
 ## Static market validation
 
 ```bash
-cd ../nexpanel-market
+cd ../nexpanel-plugins
 python3 scripts/validate_market.py
 ```
 

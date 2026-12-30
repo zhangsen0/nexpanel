@@ -72,7 +72,7 @@ The temporary service, test files, test user and test scripts were removed.
 
 ## Market
 
-Static official market (`zhangsen0/nexpanel-market`) validation:
+Static official market (`zhangsen0/nexpanel-plugins` root) validation:
 
 ```text
 python3 scripts/validate_market.py

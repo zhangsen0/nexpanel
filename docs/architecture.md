@@ -23,7 +23,7 @@
 9. **先安全再开放能力**：核心可能以 root/Administrator 运行，因此插件权限、用户权限、危险操作确认、审计、更新验签和路径校验都是 P0，不得延期到“以后再做”。
 10. **功能可以分期，架构边界不可破坏**：首版不可能一次完成宝塔全部生态；先做平台内核，再按插件逐步补齐业务功能。
 11. **插件开发必须有官方 SDK 和 CLI**：插件作者不得手写 NVM 字节码、不得自行实现 Host API 通信、打包签名或市场索引；统一通过 NexPanel SDK 完成脚手架、编译、调试、测试、打包和发布准备。
-12. **官方市场是独立静态 GitHub 仓库**：`NexPanel/nexpanel-market` 只保存经过签名的市场索引和插件元数据，不运行市场服务、不需要数据库或常驻服务器。
+12. **官方市场是静态 Git 内容**：当前与插件源码同仓库（`zhangsen0/nexpanel-plugins` 根目录），只保存经过签名的市场索引、插件记录、签名和 schema；不运行市场服务、不需要数据库或常驻服务器。
 
 ### 0.1 关键现实约束
 
@@ -880,7 +880,7 @@ PREPARE → APPLY_TEMPORARY → PROBE → WAIT_USER_CONFIRM → COMMIT
 ```json
 {
   "id": "official",
-  "repo_url": "https://github.com/NexPanel/nexpanel-market",
+  "repo_url": "https://github.com/zhangsen0/nexpanel-plugins",
   "ref": "main",
   "index_path": "index.json",
   "enabled": true,
@@ -1005,20 +1005,21 @@ FETCH INDEX
 
 安装失败必须保留旧版本活动状态；不能出现插件文件已覆盖、但核心注册表尚未更新的半完成状态。
 
-### 6.7 官方 Market 仓库：独立、静态、无服务端
+### 6.7 官方 Market：静态、无服务端（当前与插件源码同仓库）
 
-官方插件市场必须建立独立 GitHub 仓库：
+官方插件市场是静态 Git 内容，当前实现已合并到 `zhangsen0/nexpanel-plugins`
+仓库根目录，不再使用独立的 `nexpanel-market` 仓库：
 
-- 仓库：`https://github.com/NexPanel/nexpanel-market`
-- 仓库职责：仅保存市场索引、分类、插件元数据、版本引用、签名和 JSON Schema。
+- 仓库：`https://github.com/zhangsen0/nexpanel-plugins`；市场入口为根目录 `index.json`。
+- 市场部分只保存市场索引、分类、插件元数据、版本引用、签名和 JSON Schema；插件源码位于同一仓库的 `plugins/core/`、`plugins/examples/` 等目录。
 - 不部署 API 服务、不运行后台任务、不使用数据库、不要求用户有市场服务器。
-- 插件包优先存放在各插件仓库的 GitHub Releases；Market 仓库只引用可信下载 URL、版本、哈希和签名，避免市场仓库膨胀。
+- 插件包优先存放在插件仓库的 GitHub Releases；市场只引用可信下载 URL、版本、哈希和签名，避免市场仓库膨胀。
 - 面板默认预置官方市场源，用户可以额外添加社区市场和企业私有市场。
 
-推荐仓库结构：
+当前市场静态文件布局（位于插件仓库根目录）：
 
 ```text
-nexpanel-market/
+nexpanel-plugins/
 ├── index.json
 ├── categories.json
 ├── plugins/
@@ -1571,11 +1572,11 @@ Windows: %ProgramData%\NexPanel\config\
 | 仓库 | 职责 | 是否运行服务 |
 |---|---|---|
 | `NexPanel/nexpanel` | 核心程序、SDK 源码、开发 CLI、官方插件、文档和构建流程 | 否；发布核心二进制 |
-| `NexPanel/nexpanel-market` | 官方市场索引、分类、插件版本元数据和签名 | 否；静态 GitHub 内容 |
+| `nexpanel-plugins` 根目录市场文件 | 官方市场索引、分类、插件版本元数据和签名（与插件源码同仓库） | 否；静态 GitHub 内容 |
 | `NexPanel/nexpanel-plugin-*` | 官方/维护者负责的独立插件源代码和 GitHub Releases | 否；发布插件包 |
 | `NexPanel/nexpanel-docs` | 用户手册、运维指南、插件开发者文档、API 参考 | 否；静态文档 |
 
-首版可以先把核心与 SDK 放在 `nexpanel` 单一代码仓库中，但 Market 必须保持独立。插件项目达到一定数量后再拆独立插件仓库。不要为了仓库拆分引入运行时服务或跨仓库强耦合。
+首版可以先把核心与 SDK 放在 `nexpanel` 单一代码仓库中；官方市场静态元数据与插件源码合并使用 `nexpanel-plugins` 仓库。插件项目达到一定数量后再拆独立插件仓库。不要为了仓库拆分引入运行时服务或跨仓库强耦合。
 
 ```text
 nexpanel/
@@ -1800,7 +1801,7 @@ nexpanel/
 ### P3 — 市场与面板更新
 
 - GitHub 源管理、索引刷新、代理链。
-- 创建独立 `NexPanel/nexpanel-market` 官方静态市场仓库及 schema/CI。
+- 在插件仓库根目录提供官方静态市场（`index.json`、记录、签名）、schema 和 CI。
 - 插件作者发布流程：插件 Release、签名、市场元数据 PR 和 CI 校验。
 - 包下载/签名/安全解压/安装/升级/回滚。
 - 核心自更新和失败恢复。
@@ -1948,7 +1949,7 @@ nexpanel/
 | 插件菜单 | 自动注册，一级分组 + 二级页面，首版最多两级 |
 | 菜单权限 | 按当前用户 RBAC 和菜单 capability 过滤；API 仍独立鉴权 |
 | 热重载 | 源码/静态资源局部热重载，不重启整个 Dev Host |
-| 官方市场仓库 | `NexPanel/nexpanel-market`，静态 GitHub 仓库 |
+| 官方市场 | 静态市场元数据位于 `nexpanel-plugins` 仓库根目录（与插件源码同仓） |
 
 ---
 

@@ -5539,7 +5539,7 @@
         type: "url",
         required: true,
         span: 2,
-        placeholder: "https://github.com/owner/nexpanel-market",
+        placeholder: "https://github.com/owner/nexpanel-plugins",
         autocomplete: "off",
         help: "HTTPS 市场仓库地址；面板通过仓库的 Raw 或 Release 地址读取索引与插件包。",
         validate: function (value) {

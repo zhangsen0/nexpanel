@@ -111,7 +111,7 @@ func Default() Config {
 		AuditMemoryLimit:   2000,
 		JobLogLimitBytes:   8 * 1024 * 1024,
 		MemoryLimitBytes:   64 * 1024 * 1024,
-		OfficialMarketRepo: "https://github.com/zhangsen0/nexpanel-market",
+		OfficialMarketRepo: "https://github.com/zhangsen0/nexpanel-plugins",
 		OfficialMarketRef:  "main",
 		OfficialTrustKeyID: "nexpanel-2026",
 		// Public half of the release signing key. The private key never ships
