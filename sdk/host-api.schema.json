@@ -1585,6 +1585,199 @@
       ]
     },
     {
+      "id": "ssh.session",
+      "title": "Interactive SSH terminal session",
+      "description": "Open, drive, resize and close an audited interactive SSH terminal session through the system OpenSSH client and a real PTY.",
+      "risk": "high",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ],
+      "requires_confirmation": false,
+      "operations": [
+        {
+          "name": "open",
+          "description": "Open an interactive SSH session. Credentials are used only for this session and are never persisted.",
+          "args_schema": {
+            "type": "object",
+            "properties": {
+              "host": {
+                "type": "string"
+              },
+              "port": {
+                "type": "integer"
+              },
+              "username": {
+                "type": "string"
+              },
+              "password": {
+                "type": "string"
+              },
+              "private_key": {
+                "type": "string"
+              },
+              "passphrase": {
+                "type": "string"
+              },
+              "cols": {
+                "type": "integer"
+              },
+              "rows": {
+                "type": "integer"
+              },
+              "known_host_fingerprint": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "host",
+              "username"
+            ],
+            "additionalProperties": false
+          },
+          "returns": "map",
+          "example_args": {
+            "host": "127.0.0.1",
+            "port": 22,
+            "username": "root",
+            "password": "***",
+            "cols": 120,
+            "rows": 32
+          },
+          "errors": [
+            "CAPABILITY_DENIED",
+            "INVALID_ARGUMENT",
+            "OS_OPERATION_FAILED"
+          ]
+        },
+        {
+          "name": "write",
+          "description": "Write terminal input bytes (base64 or text) to a session.",
+          "args_schema": {
+            "type": "object",
+            "properties": {
+              "session_id": {
+                "type": "string"
+              },
+              "data": {
+                "type": "string"
+              },
+              "encoding": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "session_id",
+              "data"
+            ],
+            "additionalProperties": false
+          },
+          "returns": "map",
+          "example_args": {
+            "session_id": "ssh-1",
+            "data": "whoami\\n"
+          },
+          "errors": [
+            "CAPABILITY_DENIED",
+            "NOT_FOUND"
+          ]
+        },
+        {
+          "name": "read",
+          "description": "Read available terminal output, waiting up to timeout_ms for new data.",
+          "args_schema": {
+            "type": "object",
+            "properties": {
+              "session_id": {
+                "type": "string"
+              },
+              "timeout_ms": {
+                "type": "integer"
+              },
+              "max_bytes": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "session_id"
+            ],
+            "additionalProperties": false
+          },
+          "returns": "map",
+          "example_args": {
+            "session_id": "ssh-1",
+            "timeout_ms": 500,
+            "max_bytes": 65536
+          },
+          "errors": [
+            "CAPABILITY_DENIED",
+            "NOT_FOUND"
+          ]
+        },
+        {
+          "name": "resize",
+          "description": "Resize the remote PTY.",
+          "args_schema": {
+            "type": "object",
+            "properties": {
+              "session_id": {
+                "type": "string"
+              },
+              "cols": {
+                "type": "integer"
+              },
+              "rows": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "session_id",
+              "cols",
+              "rows"
+            ],
+            "additionalProperties": false
+          },
+          "returns": "map",
+          "example_args": {
+            "session_id": "ssh-1",
+            "cols": 120,
+            "rows": 32
+          },
+          "errors": [
+            "CAPABILITY_DENIED",
+            "NOT_FOUND"
+          ]
+        },
+        {
+          "name": "close",
+          "description": "Close an interactive SSH session.",
+          "args_schema": {
+            "type": "object",
+            "properties": {
+              "session_id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "session_id"
+            ],
+            "additionalProperties": false
+          },
+          "returns": "map",
+          "example_args": {
+            "session_id": "ssh-1"
+          },
+          "errors": [
+            "CAPABILITY_DENIED",
+            "NOT_FOUND"
+          ]
+        }
+      ],
+      "examples": [
+        "panel.core.invoke(\"ssh.session\", \"open\", {\"host\": \"127.0.0.1\", \"port\": 22, \"username\": \"root\", \"password\": \"***\", \"cols\": 120, \"rows\": 32})"
+      ]
+    },
+    {
       "id": "market.read",
       "title": "Read market data",
       "description": "List market sources, cached plugins and refresh status.",

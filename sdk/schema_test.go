@@ -17,8 +17,8 @@ func TestSchemaLoads(t *testing.T) {
 	if len(s.CallForms) != 8 {
 		t.Fatalf("expected 8 host call forms, got %d", len(s.CallForms))
 	}
-	if len(s.Capabilities) != 61 {
-		t.Fatalf("expected 61 capabilities, got %d", len(s.Capabilities))
+	if len(s.Capabilities) != 62 {
+		t.Fatalf("expected 62 capabilities, got %d", len(s.Capabilities))
 	}
 	wantCalls := []string{
 		"panel.core.invoke", "panel.storage.get", "panel.storage.put", "panel.storage.delete",
@@ -46,7 +46,7 @@ func TestSchemaLoads(t *testing.T) {
 		"filesystem.delete", "filesystem.rename",
 		"filesystem.permissions.read", "filesystem.permissions.write",
 		"filesystem.acl.read", "filesystem.acl.write",
-		"tasks.read", "tasks.cancel", "logs.read",
+		"tasks.read", "tasks.cancel", "logs.read", "ssh.session",
 		"market.read", "market.manage", "market.refresh", "plugin.install", "plugin.update",
 		"plugin.read", "update.read", "update.apply",
 		"container.runtime", "database.client",
@@ -91,6 +91,7 @@ func TestProviderCapabilities(t *testing.T) {
 		"container.runtime", "database.client",
 		"system.account.read", "system.account.write",
 		"filesystem.stream", "filesystem.archive", "filesystem.copy", "filesystem.hash", "filesystem.transfer",
+		"ssh.session",
 	}
 	providerIDs := s.ProviderCapabilityIDs()
 	if len(providerIDs) != len(providerOps) {

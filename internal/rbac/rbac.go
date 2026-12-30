@@ -55,6 +55,7 @@ var Capabilities = []string{
 	"tasks.read",
 	"tasks.cancel",
 	"logs.read",
+	"ssh.session",
 	"audit.read",
 	"market.read",
 	"market.manage",

@@ -27,6 +27,7 @@ import (
 	"github.com/zhangsen0/nexpanel/internal/osadapter"
 	"github.com/zhangsen0/nexpanel/internal/plugin/manager"
 	"github.com/zhangsen0/nexpanel/internal/rbac"
+	"github.com/zhangsen0/nexpanel/internal/sshsession"
 	"github.com/zhangsen0/nexpanel/internal/storage"
 	"github.com/zhangsen0/nexpanel/internal/stream"
 )
@@ -109,8 +110,11 @@ func New(ctx context.Context, cfg config.Config, opts Options) (*App, error) {
 		Jobs: jm, Audit: rec, Auth: authMgr,
 		jobHandlers: map[string]bool{},
 	}
+	sshMgr := sshsession.New()
 	broker := &capability.Broker{
 		Adapter: osAdapter, Store: st, Jobs: jm,
+		SSH:                 sshMgr,
+		LogDir:              cfg.LogDir,
 		FileRoots:           mergeFileRoots(cfg),
 		AllowPackageInstall: cfg.AllowPackageInstall,
 	}
@@ -185,6 +189,9 @@ func mergeFileRoots(cfg config.Config) map[string][]string {
 // Close shuts down workers, storage and logging. It is idempotent.
 func (a *App) Close() {
 	a.closeOnce.Do(func() {
+		if a.Broker != nil && a.Broker.SSH != nil {
+			a.Broker.SSH.CloseAll()
+		}
 		if a.Jobs != nil {
 			_ = a.Jobs.Close()
 		}

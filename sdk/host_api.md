@@ -63,6 +63,7 @@ Declaring a capability in plugin.json is a request, not a grant. Installation re
 | `tasks.read` | low | false |  | linux/amd64, linux/arm64, windows/amd64 | `list` `get` `logs` |
 | `tasks.cancel` | medium | false |  | linux/amd64, linux/arm64, windows/amd64 | `cancel` |
 | `logs.read` | low | false |  | linux/amd64, linux/arm64, windows/amd64 | `list` `read` |
+| `ssh.session` | high | false |  | linux/amd64, linux/arm64 | `open` `write` `read` `resize` `close` |
 | `market.read` | low | false |  | linux/amd64, linux/arm64, windows/amd64 | `sources` `plugins` `status` |
 | `market.manage` | medium | false |  | linux/amd64, linux/arm64, windows/amd64 | `add_source` `remove_source` |
 | `market.refresh` | low | false |  | linux/amd64, linux/arm64, windows/amd64 | `refresh` |
@@ -881,6 +882,60 @@ Example:
 
 ```text
 panel.core.invoke("logs.read", "list", {"source": "panel", "limit": 100})
+```
+
+### `ssh.session`
+
+Interactive SSH terminal session
+
+Open, drive, resize and close an audited interactive SSH terminal session through the system OpenSSH client and a real PTY.
+
+- Risk: **high**
+- Requires confirmation: `false`
+- Platforms: `linux/amd64`, `linux/arm64`
+
+Operations:
+
+- `open` — Open an interactive SSH session. Credentials are used only for this session and are never persisted.
+  - Example args: `{
+            "host": "127.0.0.1",
+            "port": 22,
+            "username": "root",
+            "password": "***",
+            "cols": 120,
+            "rows": 32
+          }`
+  - Errors: `CAPABILITY_DENIED`, `INVALID_ARGUMENT`, `OS_OPERATION_FAILED`
+- `write` — Write terminal input bytes (base64 or text) to a session.
+  - Example args: `{
+            "session_id": "ssh-1",
+            "data": "whoami\\n"
+          }`
+  - Errors: `CAPABILITY_DENIED`, `NOT_FOUND`
+- `read` — Read available terminal output, waiting up to timeout_ms for new data.
+  - Example args: `{
+            "session_id": "ssh-1",
+            "timeout_ms": 500,
+            "max_bytes": 65536
+          }`
+  - Errors: `CAPABILITY_DENIED`, `NOT_FOUND`
+- `resize` — Resize the remote PTY.
+  - Example args: `{
+            "session_id": "ssh-1",
+            "cols": 120,
+            "rows": 32
+          }`
+  - Errors: `CAPABILITY_DENIED`, `NOT_FOUND`
+- `close` — Close an interactive SSH session.
+  - Example args: `{
+            "session_id": "ssh-1"
+          }`
+  - Errors: `CAPABILITY_DENIED`, `NOT_FOUND`
+
+Example:
+
+```text
+panel.core.invoke("ssh.session", "open", {"host": "127.0.0.1", "port": 22, "username": "root", "password": "***", "cols": 120, "rows": 32})
 ```
 
 ### `market.read`

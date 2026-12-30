@@ -6,6 +6,8 @@ import "strings"
 // audit log. Matching is case-insensitive and applies at every nesting level.
 var auditRedactedKeys = map[string]bool{
 	"password":          true,
+	"private_key":       true,
+	"passphrase":        true,
 	"token":             true,
 	"secret":            true,
 	"authorization":     true,

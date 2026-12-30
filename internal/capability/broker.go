@@ -82,6 +82,13 @@ type FileStreamService interface {
 	ServeHTTP(w http.ResponseWriter, r *http.Request)
 }
 
+// SSHService manages interactive SSH terminal sessions owned by one plugin and
+// one panel user. Credentials stay in core memory and are never persisted.
+type SSHService interface {
+	Invoke(ctx context.Context, ownerPlugin, ownerUser, operation string, args map[string]any) (any, *errs.Error)
+	CloseAll()
+}
+
 type Broker struct {
 	Adapter osadapter.Adapter
 	Store   *storage.Store
@@ -99,6 +106,10 @@ type Broker struct {
 	// FileStream is the core filesystem.stream/archive/copy/hash/transfer
 	// service and the HTTP handler for signed transfer URLs.
 	FileStream FileStreamService
+	// SSH manages interactive SSH terminal sessions for the ssh.session capability.
+	SSH SSHService
+	// LogDir is the panel log directory read by logs.read.
+	LogDir string
 	// FileRoots maps plugin id to approved filesystem roots. Empty means no
 	// filesystem capability for that plugin.
 	FileRoots           map[string][]string
@@ -154,6 +165,13 @@ func (b *Broker) Invoke(ctx context.Context, sc Context, capability, operation s
 			return nil, errs.New(errs.Unsupported, "文件流服务不可用")
 		}
 		return b.FileStream.Invoke(ctx, capability, operation, args, sc.fileRootsPluginID(), sc.UserID)
+	case "ssh.session":
+		if b.SSH == nil {
+			return nil, errs.New(errs.Unsupported, "SSH 会话服务不可用")
+		}
+		return b.SSH.Invoke(ctx, sc.PluginID, sc.UserID, operation, args)
+	case "logs.read":
+		return b.logsRead(ctx, operation, args)
 	}
 	if b.Adapter == nil && capabilityNeedsAdapter(capability) {
 		return nil, errs.New(errs.Unsupported, "没有可用的系统适配器")
