@@ -16,6 +16,7 @@ import (
 	"mime"
 	"net"
 	"net/http"
+	"net/url"
 	"path"
 	"sort"
 	"strings"
@@ -1238,6 +1239,20 @@ func (s *Server) servePluginFile(w http.ResponseWriter, r *http.Request, pluginI
 			rel = "index.html"
 		} else {
 			writeErr(w, r, errs.New(errs.NotFound, "资源不存在"))
+			return
+		}
+	}
+	// The panel iframe always requests plugin UI with a one-time _np nonce.
+	// Direct visits (old cached tabs, bookmarks, or standalone links) lack it
+	// and would render without the host bridge, appearing blank; send them to
+	// the full panel route instead.
+	if prefix == "ui" && rel == "index.html" {
+		if _, embedded := r.URL.Query()["_np"]; !embedded {
+			route := r.URL.Query().Get("route")
+			if route == "" {
+				route = "main"
+			}
+			http.Redirect(w, r, "/#/plugins/"+url.PathEscape(pluginID)+"/"+url.PathEscape(route), http.StatusFound)
 			return
 		}
 	}
