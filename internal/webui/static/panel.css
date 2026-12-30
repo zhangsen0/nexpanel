@@ -4026,3 +4026,96 @@ table.table {
     scroll-behavior: auto !important;
   }
 }
+
+
+/* Plugin upload picker */
+.upload-field { gap: 8px; }
+.upload-file-input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+.upload-dropzone {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 16px;
+  border: 1.5px dashed var(--border-strong);
+  border-radius: 12px;
+  background: var(--surface-2);
+  cursor: pointer;
+  transition: border-color .15s ease, background .15s ease, box-shadow .15s ease;
+}
+.upload-dropzone:hover,
+.upload-dropzone.dragging {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+}
+.upload-dropzone:focus-visible {
+  outline: none;
+  border-color: var(--primary);
+  box-shadow: var(--focus);
+}
+.upload-dropzone.has-file {
+  border-style: solid;
+  border-color: color-mix(in srgb, var(--primary) 45%, var(--border));
+}
+.upload-dropzone-icon {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  border-radius: 12px;
+  background: var(--primary-soft);
+  color: var(--primary);
+  flex: 0 0 auto;
+}
+.upload-dropzone-text {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  flex: 1;
+}
+.upload-dropzone-text strong {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text);
+}
+.upload-dropzone-text .hint {
+  font-size: 12px;
+  color: var(--text-3);
+  line-height: 1.4;
+}
+.upload-dropzone .btn {
+  pointer-events: none;
+  flex: 0 0 auto;
+}
+.upload-file-meta {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  padding: 8px 11px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--surface);
+  color: var(--text-3);
+  font-size: 12.5px;
+}
+.upload-file-meta[hidden] { display: none !important; }
+.upload-file-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text);
+  font-weight: 600;
+}
+.upload-file-size {
+  margin-left: auto;
+  white-space: nowrap;
+  color: var(--text-3);
+}

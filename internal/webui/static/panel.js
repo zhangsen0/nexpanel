@@ -5736,16 +5736,61 @@
       var body = h("div", { class: "detail-block" });
       dlg.appendChild(body);
       body.appendChild(alertEl("info", "本地插件包安装说明", "支持 .nxp（ZIP 容器）插件包。核心会校验压缩包安全、module.nvm、manifest、平台兼容性与权限声明；core.* 命名空间仍仅允许从官方市场安装。相同插件 ID 将按版本升级并保留回滚。"));
-      var fileField = h("label", { class: "field" });
-      fileField.appendChild(h("span", { class: "field-label", text: "选择插件包（.nxp）" }));
-      var fileInput = h("input", { type: "file", class: "input", accept: ".nxp,application/octet-stream" });
+      var fileField = h("div", { class: "field upload-field" });
+      var fileLabel = h("span", { class: "field-label", text: "选择插件包（.nxp）" });
+      fileField.appendChild(fileLabel);
+      var fileInput = h("input", { type: "file", class: "upload-file-input", accept: ".nxp", attrs: { "aria-label": "选择 .nxp 插件包" } });
+      var dropzone = h("div", {
+        class: "upload-dropzone", tabindex: "0", attrs: { role: "button", "aria-label": "选择或拖入 .nxp 插件包" }
+      },
+        h("span", { class: "upload-dropzone-icon" }, icon("upload", 22)),
+        h("div", { class: "upload-dropzone-text" },
+          h("strong", { text: "点击选择或拖拽 .nxp 插件包到这里" }),
+          h("span", { class: "hint", text: "仅支持 .nxp（ZIP 容器）插件包，最大 128 MiB" })),
+        h("span", { class: "btn sm", text: "选择文件" }));
+      var fileMeta = h("div", { class: "upload-file-meta", hidden: true });
+      var fileMetaName = h("span", { class: "upload-file-name" });
+      var fileMetaSize = h("span", { class: "upload-file-size" });
+      fileMeta.appendChild(icon("package", 14));
+      fileMeta.appendChild(fileMetaName);
+      fileMeta.appendChild(fileMetaSize);
       fileField.appendChild(fileInput);
-      var fileName = h("span", { class: "version-meta", text: "尚未选择文件" });
-      fileField.appendChild(fileName);
+      fileField.appendChild(dropzone);
+      fileField.appendChild(fileMeta);
       body.appendChild(fileField);
+      var selectedFile = null;
+      function selectFile(f) {
+        if (!f) return;
+        if (!/\.nxp$/i.test(f.name)) {
+          selectedFile = null;
+          fileMeta.hidden = true;
+          dropzone.classList.remove("has-file");
+          fileNameFallback("");
+          showError("仅支持上传 .nxp 插件包。");
+          return;
+        }
+        selectedFile = f;
+        showError("");
+        fileMetaName.textContent = f.name;
+        fileMetaSize.textContent = formatBytes(f.size);
+        fileMeta.hidden = false;
+        dropzone.classList.add("has-file");
+      }
+      function fileNameFallback() { /* reserved for validation cleanup */ }
+      dropzone.addEventListener("click", function () { fileInput.click(); });
+      dropzone.addEventListener("keydown", function (ev) {
+        if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); fileInput.click(); }
+      });
+      dropzone.addEventListener("dragover", function (ev) { ev.preventDefault(); dropzone.classList.add("dragging"); });
+      dropzone.addEventListener("dragleave", function () { dropzone.classList.remove("dragging"); });
+      dropzone.addEventListener("drop", function (ev) {
+        ev.preventDefault();
+        dropzone.classList.remove("dragging");
+        var files = ev.dataTransfer && ev.dataTransfer.files;
+        if (files && files.length) selectFile(files[0]);
+      });
       fileInput.addEventListener("change", function () {
-        var f = fileInput.files && fileInput.files[0];
-        fileName.textContent = f ? ("已选择：" + f.name + " · " + formatBytes(f.size)) : "尚未选择文件";
+        if (fileInput.files && fileInput.files[0]) selectFile(fileInput.files[0]);
       });
       var checkLabel = h("label", { class: "check-line" });
       var approveCheck = h("input", { type: "checkbox" });
@@ -5767,7 +5812,7 @@
       cancelBtn.addEventListener("click", function () { dlg.close(); });
       installBtn.addEventListener("click", async function () {
         if (installBtn.disabled) return;
-        var f = fileInput.files && fileInput.files[0];
+        var f = selectedFile;
         if (!f) { showError("请先选择 .nxp 插件包。"); return; }
         if (!/\.nxp$/i.test(f.name)) { showError("仅支持上传 .nxp 插件包。"); return; }
         if (!approveCheck.checked) { showError("请先确认插件包来源可信并同意授予所需权限。"); return; }
