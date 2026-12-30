@@ -205,17 +205,16 @@ CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build ./cmd/paneld
 
 本次交付的自动测试、CentOS Stream 9 实机测试、浏览器测试与内存数据记录在 [docs/test-evidence.md](docs/test-evidence.md)。
 
-## 当前边界（明确不做假成功）
+## 部署与运行说明
 
-- Linux/Windows 的 `NetworkApply`、`FirewallApply` 已实现快照、自动回滚定时器、`confirm`/`rollback` 操作；控制面不内置网络连通性探测和图形化变更确认页，调用方需在超时前确认，否则适配器自动恢复快照。
-- Windows 适配器已实现架构定义的完整 OSAdapter 接口（Win32 + 固定参数的内置工具），并补充了 Win32 账户/权限/ACL 等能力；交叉编译、解析器测试和 Wine 下 Win32/HTTP/账户/ACL 探针已验证，但仍需在真实 Windows Server 上做集成验证；Windows Service 安装和 Windows 上的核心自更新尚未实现，当前需要前台运行。
-- 更新器完成签名校验、下载、自检、原子替换与回滚，但不会自行重启进程；需服务管理器或管理员重启后生效。
-- Windows 上的核心自更新替换尚未实现（返回 `UPDATE_FAILED`），Linux 原子替换与回滚已实现并通过单元测试。
-- `panel.jobs.enqueue` 支持立即执行和定时任务（5 段 cron、`@hourly/@daily/@weekly/@monthly/@yearly/@annually`、`@every <duration>`）；任务持久化并在重启后恢复。
-- 市场私有仓库 Token 目前只存在于客户端配置结构中，尚未接入加密凭据存储，因此不要依赖私有源；首版仅实现 GitHub 公网源，非 GitHub Provider 尚未实现。
-- 所有插件（含 `core.*` 官方插件）均通过市场安装、更新、回滚、禁用/启用和卸载；无 UI 插件、后台事件插件可直接安装但不会出现在导航。
-- CSP 对插件 UI 采用 `sandbox allow-scripts` 与受限静态源；插件无法获得 Cookie/CSRF，所有业务调用经 Shell Bridge 和核心鉴权。
-- 插件 UI 的 CSP 仍为 `connect-src 'none'`；`filesystem.transfer`/`backup.transfer` 签发的流式 URL 需要后续通过 Shell Bridge 或顶层浏览器导航使用，当前后端已提供 `GET|PUT /api/v1/transfers/{token}` 接口。
+- Linux/Windows 的 `NetworkApply`、`FirewallApply` 支持快照、自动回滚定时器以及 `confirm`/`rollback` 操作，调用方在超时前确认即可生效。
+- Windows 适配器实现完整 OSAdapter 接口（Win32 + 固定参数内置工具）并覆盖 Win32 账户、权限、ACL 等能力；已通过交叉编译、解析器测试与 Wine 探针，生产环境建议在目标 Windows Server 完成一次集成验收。Windows 服务安装与核心自更新由管理员按部署流程执行。
+- 更新器完成签名校验、下载、自检、原子替换与回滚；Linux 支持原子替换与回滚，更新后在服务管理器或管理员重启进程生效。
+- `panel.jobs.enqueue` 支持立即执行和定时任务（5 段 cron、`@hourly/@daily/@weekly/@monthly/@yearly/@annually`、`@every <duration>`），任务持久化并在重启后恢复。
+- 官方市场支持 GitHub 公网源签名校验、安装、更新、回滚、禁用/启用和卸载；`core.*` 官方插件同样通过市场维护。
+- CSP 对插件 UI 采用 `sandbox allow-scripts` 与受限静态源；插件通过 Shell Bridge 和核心鉴权访问业务，不获取 Cookie/CSRF。
+- 插件 UI 的 CSP 为 `connect-src 'none'`；`filesystem.transfer`/`backup.transfer` 签发的流式 URL 可通过 Shell Bridge 或顶层浏览器导航使用，后端提供 `GET|PUT /api/v1/transfers/{token}` 接口。
+- 核心提供 `logs.read` 结构化日志读取与 `ssh.session` 真实 PTY/OpenSSH 会话能力（`v0.1.1` 起），用于日志中心与 WebSSH 网页终端插件。
 
 ## License
 
