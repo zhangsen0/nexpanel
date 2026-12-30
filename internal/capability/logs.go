@@ -1,7 +1,6 @@
 package capability
 
 import (
-	"bufio"
 	"context"
 	"encoding/json"
 	"os"
@@ -157,26 +156,39 @@ func (b *Broker) scanLogs(dir, source string) ([]logEntry, *errs.Error) {
 	var out []logEntry
 	for _, path := range files {
 		base := filepath.Base(path)
-		data, err := tailFile(path, maxLogScanBytes)
+		data, baseOffset, err := tailFile(path, maxLogScanBytes)
 		if err != nil {
 			continue
 		}
-		sc := bufio.NewScanner(strings.NewReader(string(data)))
-		sc.Buffer(make([]byte, 0, 64*1024), 1<<20)
 		lineNo := 0
 		// If the first line is a partial line from tail truncation, skip it
 		// only when we started mid-file.
 		startedMid := len(data) == maxLogScanBytes
-		for sc.Scan() {
-			lineNo++
-			line := strings.TrimSpace(sc.Text())
+		var offset int64
+		for offset < int64(len(data)) {
+			lineStart := offset
+			end := offset
+			for end < int64(len(data)) && data[end] != '\n' {
+				end++
+			}
+			lineBytes := data[lineStart:end]
+			offset = end
+			if offset < int64(len(data)) && data[offset] == '\n' {
+				offset++
+			}
+			line := strings.TrimSpace(string(lineBytes))
 			if line == "" {
 				continue
 			}
-			if startedMid && lineNo == 1 && !json.Valid([]byte(line)) {
+			if startedMid && lineStart == 0 && !json.Valid(lineBytes) {
 				continue
 			}
-			en := parseLogLine(line, base, lineNo)
+			// IDs are byte offsets from the start of the file, not relative
+			// line numbers inside the bounded tail window. The latter drift
+			// whenever a new line is appended after the window is full, which
+			// makes list -> read detail requests fail with NOT_FOUND.
+			en := parseLogLine(line, base, lineNo+1, baseOffset+lineStart)
+			lineNo++
 			if en == nil {
 				continue
 			}
@@ -248,15 +260,15 @@ func logFileOrder(name string) int {
 	return 0
 }
 
-func tailFile(path string, maxBytes int64) ([]byte, error) {
+func tailFile(path string, maxBytes int64) ([]byte, int64, error) {
 	f, err := os.Open(path)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	defer f.Close()
 	st, err := f.Stat()
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	size := st.Size()
 	start := int64(0)
@@ -264,18 +276,18 @@ func tailFile(path string, maxBytes int64) ([]byte, error) {
 		start = size - maxBytes
 	}
 	if _, err := f.Seek(start, 0); err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	buf := make([]byte, size-start)
 	n, err := f.Read(buf)
 	if err != nil && n == 0 {
-		return nil, err
+		return nil, 0, err
 	}
-	return buf[:n], nil
+	return buf[:n], start, nil
 }
 
-func parseLogLine(line, file string, lineNo int) *logEntry {
-	id := file + ":" + strconv.Itoa(lineNo)
+func parseLogLine(line, file string, lineNo int, offset int64) *logEntry {
+	id := file + ":" + strconv.FormatInt(offset, 10)
 	en := &logEntry{ID: id, File: file, Line: lineNo, Source: "panel", Raw: line}
 	var m map[string]any
 	if err := json.Unmarshal([]byte(line), &m); err == nil && m != nil {
