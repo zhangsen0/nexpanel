@@ -310,7 +310,14 @@ func (m *Manager) Install(ctx context.Context, rc hostapi.RequestContext, cand C
 
 	finalDir := filepath.Join(m.opts.PluginsDir, cand.Manifest.ID, cand.Manifest.Version)
 	if _, err := os.Stat(finalDir); err == nil {
-		return nil, errs.New(errs.Conflict, "该版本已经存在")
+		if existing != nil {
+			return nil, errs.New(errs.Conflict, "该版本已经存在")
+		}
+		// Uninstall preserves plugin files for data retention; a fresh install
+		// of the same version replaces the stale code directory.
+		if err := os.RemoveAll(finalDir); err != nil {
+			return nil, errs.Wrap(err)
+		}
 	} else if !os.IsNotExist(err) {
 		return nil, errs.Wrap(err)
 	}
@@ -341,7 +348,7 @@ func (m *Manager) Install(ctx context.Context, rc hostapi.RequestContext, cand C
 	entry.module = modBytes
 	m.mu.Lock()
 	m.entries[entry.Manifest.ID] = entry
-	m.modules[entry.Manifest.ID] = nil
+	delete(m.modules, entry.Manifest.ID)
 	if perr := m.recomputeProvidersLocked(); perr != nil {
 		m.mu.Unlock()
 		m.restore(oldCopy, entry.Manifest.ID, finalDir)
@@ -635,14 +642,22 @@ func (m *Manager) ensureModule(e *Entry) (*nvm.Module, *errs.Error) {
 		return nil, errs.Wrap(err)
 	}
 	m.mu.Lock()
+	defer m.mu.Unlock()
+	if c := m.modules[e.Manifest.ID]; c != nil && c.mod != nil {
+		return c.mod, nil
+	}
 	m.modules[e.Manifest.ID] = &cachedModule{mod: mod, loaded: time.Now()}
 	m.evictLocked()
-	m.mu.Unlock()
 	return mod, nil
 }
 
 func (m *Manager) evictLocked() {
 	const maxCache = 16
+	for id, c := range m.modules {
+		if c == nil {
+			delete(m.modules, id)
+		}
+	}
 	if len(m.modules) <= maxCache {
 		return
 	}
@@ -655,7 +670,11 @@ func (m *Manager) evictLocked() {
 	sort.Slice(ids, func(i, j int) bool {
 		return m.modules[ids[i]].loaded.Before(m.modules[ids[j]].loaded)
 	})
-	for _, id := range ids[:len(ids)-maxCache] {
+	evict := len(ids) - maxCache
+	if evict <= 0 {
+		return
+	}
+	for _, id := range ids[:evict] {
 		delete(m.modules, id)
 	}
 }
