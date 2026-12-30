@@ -299,6 +299,29 @@ func (m *Manager) ChangePassword(username, oldPassword, newPassword string) erro
 }
 
 // DeleteUser removes a user; the last owner cannot be deleted.
+// ResetPassword sets a new password for an existing account on behalf of an
+// administrator and revokes the account's active sessions.
+func (m *Manager) ResetPassword(username, newPassword string) error {
+	if len(newPassword) < 8 {
+		return errs.Invalid("密码至少需要 8 个字符")
+	}
+	rec, err := m.GetUser(username)
+	if err != nil {
+		return err
+	}
+	hash, err := HashPassword(newPassword, m.opts.PBKDF2Iterations)
+	if err != nil {
+		return errs.New(errs.Internal, "无法生成密码哈希")
+	}
+	rec.PasswordHash = hash
+	rec.UpdatedAt = m.opts.Now().UTC()
+	if err := m.SaveUser(rec); err != nil {
+		return err
+	}
+	m.revokeUserSessions(username)
+	return nil
+}
+
 func (m *Manager) DeleteUser(username string) error {
 	rec, err := m.GetUser(username)
 	if err != nil {

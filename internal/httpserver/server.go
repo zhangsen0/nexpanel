@@ -76,6 +76,7 @@ func (s *Server) routes() {
 	m.HandleFunc("POST /api/v1/system/update/apply", s.withAuth(s.handleUpdateApply))
 
 	m.HandleFunc("GET /api/v1/plugins", s.withAuth(s.handlePlugins))
+	m.HandleFunc("POST /api/v1/plugins/upload", s.withAuth(s.handlePluginUpload))
 	m.HandleFunc("GET /api/v1/plugins/{id}", s.withAuth(s.handlePluginGet))
 	m.HandleFunc("POST /api/v1/plugins/{id}/invoke/{method}", s.withAuth(s.handlePluginInvoke))
 	m.HandleFunc("POST /api/v1/plugins/{id}/enable", s.withAuth(s.handlePluginEnable))
@@ -870,6 +871,74 @@ func (s *Server) handleMarketPlugins(w http.ResponseWriter, r *http.Request, ses
 	writeOK(w, r, out)
 }
 
+// handlePluginUpload installs an administrator-uploaded .nxp package from
+// local disk. It validates archive safety, signature-independent package
+// structure and manifest rules, rejects core.* namespaces, and still requires
+// explicit capability approval from the administrator.
+func (s *Server) handlePluginUpload(w http.ResponseWriter, r *http.Request, sess *auth.Session) {
+	if !requireCap(w, r, sess, "plugin.install") {
+		return
+	}
+	uploadMax := int64(128 << 20)
+	if s.app.Cfg.Download.MaxPackageBytes > 0 && s.app.Cfg.Download.MaxPackageBytes < uploadMax {
+		uploadMax = s.app.Cfg.Download.MaxPackageBytes
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, uploadMax+1<<20)
+	if err := r.ParseMultipartForm(8 << 20); err != nil {
+		var mbe *http.MaxBytesError
+		if errors.As(err, &mbe) {
+			writeErr(w, r, errs.New(errs.RequestTooLarge, "插件包超过上传大小限制"))
+			return
+		}
+		writeErr(w, r, errs.Invalid("上传内容不是有效的 multipart 表单"))
+		return
+	}
+	if r.MultipartForm != nil {
+		defer r.MultipartForm.RemoveAll()
+	}
+	file, header, err := r.FormFile("file")
+	if err != nil {
+		writeErr(w, r, errs.Invalid("缺少插件包文件字段 file"))
+		return
+	}
+	defer file.Close()
+	data, err := io.ReadAll(io.LimitReader(file, uploadMax+1))
+	if err != nil {
+		writeErr(w, r, errs.Invalid("读取上传文件失败"))
+		return
+	}
+	if int64(len(data)) > uploadMax {
+		writeErr(w, r, errs.New(errs.RequestTooLarge, "插件包超过上传大小限制"))
+		return
+	}
+	approve := []string(nil)
+	if raw := strings.TrimSpace(r.FormValue("approve_capabilities")); raw != "" {
+		var list []string
+		if e := json.Unmarshal([]byte(raw), &list); e != nil {
+			writeErr(w, r, errs.Invalid("approve_capabilities 必须是字符串数组"))
+			return
+		}
+		approve = list
+	}
+	if strings.EqualFold(strings.TrimSpace(r.FormValue("approve_all")), "true") {
+		approve = []string{"*"}
+	}
+	out, e := s.app.Market.InstallUpload(r.Context(), s.securityCtx(r, sess, "upload"), header.Filename, data, approve)
+	if e != nil {
+		s.record(r, "plugin.install", "upload", header.Filename, "failure", e.Code)
+		writeErr(w, r, e)
+		return
+	}
+	id := header.Filename
+	if m, ok := out.(map[string]any); ok {
+		if v, ok := m["id"].(string); ok && v != "" {
+			id = v
+		}
+	}
+	s.record(r, "plugin.install", "upload", id, "success", "")
+	writeOK(w, r, out)
+}
+
 func (s *Server) handleMarketInstall(w http.ResponseWriter, r *http.Request, sess *auth.Session) {
 	if !requireCap(w, r, sess, "plugin.install") {
 		return
@@ -1035,6 +1104,7 @@ func (s *Server) handleUserUpdate(w http.ResponseWriter, r *http.Request, sess *
 		Role        *string `json:"role,omitempty"`
 		Disabled    *bool   `json:"disabled,omitempty"`
 		DisplayName *string `json:"display_name,omitempty"`
+		Password    *string `json:"password,omitempty"`
 	}
 	if e := decodeJSON(w, r, &req); e != nil {
 		writeErr(w, r, e)
@@ -1061,6 +1131,12 @@ func (s *Server) handleUserUpdate(w http.ResponseWriter, r *http.Request, sess *
 		}
 		rec.DisplayName = *req.DisplayName
 		if err := s.app.Auth.SaveUser(rec); err != nil {
+			writeErr(w, r, errs.Wrap(err))
+			return
+		}
+	}
+	if req.Password != nil && *req.Password != "" {
+		if err := s.app.Auth.ResetPassword(username, *req.Password); err != nil {
 			writeErr(w, r, errs.Wrap(err))
 			return
 		}

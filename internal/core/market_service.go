@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"os"
@@ -632,6 +633,114 @@ func (s *MarketService) Plugins(ctx context.Context) (any, *errs.Error) {
 // installed previous version.
 func (s *MarketService) Install(ctx context.Context, sc capability.Context, pluginID, version string, approve []string) (any, *errs.Error) {
 	return s.install(ctx, sc, pluginID, version, approve, "")
+}
+
+// InstallUpload installs an administrator-uploaded local .nxp package. Local
+// uploads intentionally bypass market record signatures, but still go through
+// archive extraction checks, manifest validation, core.* namespace protection
+// and capability approval. Installed plugins record KeyID "local-upload".
+func (s *MarketService) InstallUpload(ctx context.Context, sc capability.Context, filename string, data []byte, approve []string) (any, *errs.Error) {
+	if !strings.HasSuffix(strings.ToLower(strings.TrimSpace(filename)), ".nxp") {
+		return nil, errs.Invalid("仅支持上传 .nxp 插件包")
+	}
+	if len(data) == 0 {
+		return nil, errs.Invalid("插件包内容为空")
+	}
+	limit := s.cfg.Download.MaxPackageBytes
+	if limit <= 0 {
+		limit = 128 << 20
+	}
+	if limit > 128<<20 {
+		limit = 128 << 20
+	}
+	if int64(len(data)) > limit {
+		return nil, errs.New(errs.RequestTooLarge, "插件包超过允许的最大大小")
+	}
+	tmpDir := filepath.Join(s.cfg.DataDir, "tmp")
+	if err := os.MkdirAll(tmpDir, 0o700); err != nil {
+		return nil, errs.Wrap(err)
+	}
+	archiveFile, err := os.CreateTemp(tmpDir, "plugin-upload-*.nxp")
+	if err != nil {
+		return nil, errs.Wrap(err)
+	}
+	archivePath := archiveFile.Name()
+	if _, err := archiveFile.Write(data); err != nil {
+		archiveFile.Close()
+		os.Remove(archivePath)
+		return nil, errs.Wrap(err)
+	}
+	if err := archiveFile.Close(); err != nil {
+		os.Remove(archivePath)
+		return nil, errs.Wrap(err)
+	}
+	defer os.Remove(archivePath)
+	staging, err := os.MkdirTemp(tmpDir, "staging-upload-*")
+	if err != nil {
+		return nil, errs.Wrap(err)
+	}
+	defer os.RemoveAll(staging)
+	if _, err := archive.SafeExtract(archivePath, staging, archive.Options{}); err != nil {
+		return nil, errs.Wrap(err)
+	}
+	vr, verr := verifier.VerifyDir(staging, verifier.Options{
+		CoreVersion: s.coreVersion, Platform: s.platform, KnownCapabilities: rbac.KnownSet(),
+		AllowCoreNamespace: false,
+	})
+	if verr != nil {
+		return nil, errs.Wrap(verr)
+	}
+	m := vr.Manifest
+	if strings.HasPrefix(m.ID, "core.") {
+		return nil, errs.New(errs.Conflict, "core.* 插件只能从官方插件市场安装")
+	}
+	var existingGranted map[string]bool
+	if e, ok := s.plugins.Get(m.ID); ok {
+		existingGranted = map[string]bool{}
+		for _, c := range e.Granted {
+			existingGranted[c] = true
+		}
+	}
+	approveSet := map[string]bool{}
+	for _, c := range approve {
+		approveSet[c] = true
+	}
+	approveAll := approveSet["*"]
+	var missing []string
+	for _, c := range m.Capabilities {
+		if existingGranted[c] {
+			continue
+		}
+		if !approveAll && !approveSet[c] {
+			missing = append(missing, c)
+		}
+	}
+	if len(missing) > 0 {
+		sort.Strings(missing)
+		return nil, &errs.Error{
+			Code:    errs.CapabilityDenied,
+			Message: "安装前需要管理员批准以下插件权限: " + strings.Join(missing, ", "),
+		}
+	}
+	if approveAll {
+		approve = append([]string(nil), m.Capabilities...)
+	}
+	sum := sha256.Sum256(data)
+	rc := hostapi.RequestContext{
+		PluginID: m.ID, PluginVer: m.Version, UserID: sc.UserID, Role: string(sc.Role),
+		RequestID: sc.RequestID, Capabilities: sc.Capabilities, ApprovedCaps: sc.ApprovedCaps,
+	}
+	res, ierr := s.plugins.Install(ctx, rc, manager.Candidate{
+		Dir: staging, Manifest: *m, ArchiveSHA256: hex.EncodeToString(sum[:]), KeyID: "local-upload",
+		Official: false,
+	}, approve)
+	if ierr != nil {
+		return nil, ierr
+	}
+	res["source_id"] = "upload"
+	res["signature_key_id"] = "local-upload"
+	res["archive_sha256"] = hex.EncodeToString(sum[:])
+	return res, nil
 }
 
 // InstallOfficial is the installer-only path for the built-in bootstrap set.

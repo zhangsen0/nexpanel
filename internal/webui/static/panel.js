@@ -638,7 +638,9 @@
     var retryCsrf = options.retryCsrf !== false;
     var headers = { Accept: "application/json" };
     var payload;
-    if (body !== undefined) {
+    if (options.formData) {
+      payload = options.formData;
+    } else if (body !== undefined) {
       headers["Content-Type"] = "application/json";
       try {
         payload = JSON.stringify(body);
@@ -741,6 +743,11 @@
   function apiPost(path, body, opts) {
     opts = opts || {};
     return apiRequest("POST", path, { body: body, auth: opts.auth, csrf: opts.csrf, signal: opts.signal });
+  }
+
+  function apiUpload(path, formData, opts) {
+    opts = opts || {};
+    return apiRequest("POST", path, { formData: formData, auth: opts.auth, csrf: opts.csrf, signal: opts.signal });
   }
 
   /* ======================================================================
@@ -1562,6 +1569,9 @@
       this._errorEl.textContent = message ? String(message) : "";
       this._errorEl.hidden = !message;
     }
+    setBusy(value) {
+      this.busy = !!value;
+    }
     setValues(values) {
       if (!values || typeof values !== "object") return;
       var self = this;
@@ -2007,6 +2017,17 @@
     .pager select{height:30px;padding:0 6px;border-radius:7px;border:1px solid var(--border);background:var(--surface);color:var(--text-2);font:inherit;font-size:12px}
     .btn-mini{height:30px;padding:0 10px;border-radius:7px;border:1px solid var(--border);background:var(--surface);color:var(--text-2);font:inherit;font-size:12px;cursor:pointer}
     .btn-mini:hover{background:var(--surface-3);color:var(--text)}
+    .action-row{display:inline-flex;align-items:center;justify-content:flex-end;gap:6px;white-space:nowrap}
+    .btn{display:inline-flex;align-items:center;justify-content:center;gap:5px;height:30px;padding:0 10px;border-radius:7px;border:1px solid var(--border-strong);background:var(--surface);color:var(--text);font:inherit;font-size:12px;font-weight:500;cursor:pointer;white-space:nowrap;text-decoration:none}
+    .btn:hover{border-color:var(--primary);color:var(--primary);background:var(--surface)}
+    .btn:disabled,.btn[aria-disabled="true"]{opacity:.5;cursor:not-allowed}
+    .btn.sm{height:30px;padding:0 10px;font-size:12px}
+    .btn.ghost{background:transparent;border-color:transparent;color:var(--text-2)}
+    .btn.ghost:hover{background:var(--surface-3);color:var(--text);border-color:transparent}
+    .btn.primary{background:linear-gradient(180deg,var(--primary),var(--primary-600));border-color:transparent;color:#fff}
+    .btn.primary:hover{filter:brightness(1.06);color:#fff;background:linear-gradient(180deg,var(--primary),var(--primary-600))}
+    .btn.danger{background:var(--danger);border-color:var(--danger);color:#fff}
+    .btn.danger:hover{filter:brightness(1.06);color:#fff}
     @keyframes np-spin{to{transform:rotate(360deg)}}
     @media (max-width:560px){.search{flex-basis:100%}.count{margin-left:0}}
   `;
@@ -5673,7 +5694,6 @@
       onClick: function () { refreshMarket(null, refreshBtn); }
     });
     var addSourceBtn = makeBtn("添加市场源", {
-      tone: "primary",
       icon: "plus",
       onClick: function () {
         switchTab("sources");
@@ -5686,11 +5706,84 @@
         }, 30);
       }
     });
+    var uploadBtn = makeBtn("上传安装插件", {
+      tone: "primary",
+      icon: "upload",
+      onClick: function () { openPluginUploadDialog(); }
+    });
     page.appendChild(pageHead(
       "插件市场",
-      "浏览受信任的市场源，核对签名、版本与权限后安装插件。市场索引与插件包在安装时由核心再次校验。",
-      [refreshBtn, addSourceBtn]
+      "浏览受信任的市场源，核对签名、版本与权限后安装插件；管理员也可上传本地 .nxp 插件包离线安装。",
+      [refreshBtn, addSourceBtn, uploadBtn]
     ));
+
+    function openPluginUploadDialog() {
+      var dlg = document.createElement("np-dialog");
+      dlg.setAttribute("heading", "上传安装自定义插件");
+      dlg.setAttribute("size", "lg");
+      trackDialog(dlg);
+      var body = h("div", { class: "detail-block" });
+      dlg.appendChild(body);
+      body.appendChild(alertEl("info", "本地插件包安装说明", "支持 .nxp（ZIP 容器）插件包。核心会校验压缩包安全、module.nvm、manifest、平台兼容性与权限声明；core.* 命名空间仍仅允许从官方市场安装。相同插件 ID 将按版本升级并保留回滚。"));
+      var fileField = h("label", { class: "field" });
+      fileField.appendChild(h("span", { class: "field-label", text: "选择插件包（.nxp）" }));
+      var fileInput = h("input", { type: "file", class: "input", accept: ".nxp,application/octet-stream" });
+      fileField.appendChild(fileInput);
+      var fileName = h("span", { class: "version-meta", text: "尚未选择文件" });
+      fileField.appendChild(fileName);
+      body.appendChild(fileField);
+      fileInput.addEventListener("change", function () {
+        var f = fileInput.files && fileInput.files[0];
+        fileName.textContent = f ? ("已选择：" + f.name + " · " + formatBytes(f.size)) : "尚未选择文件";
+      });
+      var checkLabel = h("label", { class: "check-line" });
+      var approveCheck = h("input", { type: "checkbox" });
+      checkLabel.appendChild(approveCheck);
+      checkLabel.appendChild(h("span", { text: "我确认该插件包来源可信，并同意授予插件清单中声明的全部权限。" }));
+      body.appendChild(checkLabel);
+      var errorBox = h("div", { class: "form-error", attrs: { role: "alert" }, hidden: true });
+      body.appendChild(errorBox);
+      function showError(message) {
+        errorBox.textContent = message || "";
+        errorBox.hidden = !message;
+      }
+      var cancelBtn = makeBtn("取消", { tone: "ghost" });
+      var installBtn = makeBtn("上传并安装", { tone: "primary", icon: "upload" });
+      cancelBtn.setAttribute("slot", "footer");
+      installBtn.setAttribute("slot", "footer");
+      dlg.appendChild(cancelBtn);
+      dlg.appendChild(installBtn);
+      cancelBtn.addEventListener("click", function () { dlg.close(); });
+      installBtn.addEventListener("click", async function () {
+        if (installBtn.disabled) return;
+        var f = fileInput.files && fileInput.files[0];
+        if (!f) { showError("请先选择 .nxp 插件包。"); return; }
+        if (!/\.nxp$/i.test(f.name)) { showError("仅支持上传 .nxp 插件包。"); return; }
+        if (!approveCheck.checked) { showError("请先确认插件包来源可信并同意授予所需权限。"); return; }
+        showError("");
+        setButtonBusy(installBtn, true, "安装中…");
+        var fd = new FormData();
+        fd.append("file", f, f.name);
+        fd.append("approve_all", "true");
+        try {
+          var result = await apiUpload("/plugins/upload", fd, { signal: controller.signal });
+          if (disposed) return;
+          var pid = result && typeof result === "object" ? firstString(result, ["id", "plugin_id"]) : "";
+          var ver = result && typeof result === "object" ? firstString(result, ["version"]) : "";
+          toast("插件已上传安装" + (pid ? "：" + pid + (ver ? " v" + ver : "") : ""), "success");
+          dlg.close();
+          loadPlugins();
+          refreshTaskSummary();
+        } catch (err) {
+          if (disposed || isAbort(err)) return;
+          showError(errorText(err));
+        } finally {
+          if (installBtn) setButtonBusy(installBtn, false);
+        }
+      });
+      document.body.appendChild(dlg);
+      dlg.open();
+    }
 
     var tabBar = document.createElement("np-tabs");
     tabBar.tabs = [{ id: "catalog", label: "插件目录" }, { id: "sources", label: "市场源" }];
@@ -5809,7 +5902,6 @@
           var row = h("div", { class: "action-row" });
           row.appendChild(makeBtn("详情", {
             small: true,
-            tone: "ghost",
             onClick: function () { openPluginDetail(plugin); }
           }));
           if (plugin.signature.tone === "danger") {
@@ -6255,7 +6347,8 @@
     return "neutral";
   }
 
-  function createUsersTable() {
+  function createUsersTable(opts) {
+    opts = opts || {};
     var table = document.createElement("np-table");
     table.setAttribute("searchable", "");
     table.setAttribute("search-placeholder", "搜索用户名、显示名或角色…");
@@ -6310,6 +6403,34 @@
         format: function (value) { return formatTime(value); }
       }
     ];
+    if (typeof opts.onEdit === "function") {
+      table.columns.push({
+        key: "actions",
+        label: "操作",
+        actions: true,
+        render: function (_value, user) {
+          var row = h("div", { class: "action-row" });
+          row.appendChild(makeBtn("编辑", {
+            small: true,
+            onClick: function (ev) {
+              ev.stopPropagation();
+              opts.onEdit(user);
+            }
+          }));
+          if (typeof opts.onDelete === "function" && (!state.user || user.username !== state.user.username)) {
+            row.appendChild(makeBtn("删除", {
+              small: true,
+              tone: "danger",
+              onClick: function (ev) {
+                ev.stopPropagation();
+                opts.onDelete(user);
+              }
+            }));
+          }
+          return row;
+        }
+      });
+    }
     return table;
   }
 
@@ -6849,16 +6970,15 @@
     var disposed = false;
     var page = h("div", { class: "page" });
     var refreshBtn = makeBtn("刷新", { icon: "refresh", onClick: function () { load(); } });
+    var addUserBtn = makeBtn("新增用户", { tone: "primary", icon: "plus", onClick: function () { openUserDialog(null); } });
     page.appendChild(pageHead(
       "用户管理",
-      "查看可登录面板的账户与角色。账户创建、禁用与密码重置请使用命令行工具（nexpanel user ...）；后端用户管理接口开放后此处会自动展示。",
-      [refreshBtn]
+      "创建、编辑、禁用和删除可登录面板的账户；支持重置密码。仅所有者拥有用户管理权限。",
+      [refreshBtn, addUserBtn]
     ));
-    var intro = alertEl("info", "账户管理说明", "若接口不可用，请使用命令行创建管理员，例如：nexpanel user create --role owner");
-    page.appendChild(intro);
     var container = h("div", { class: "stack", style: { marginTop: "12px" } });
     page.appendChild(container);
-    var table = createUsersTable();
+    var table = createUsersTable({ onEdit: function (u) { openUserDialog(u); }, onDelete: function (u) { confirmDeleteUser(u); } });
     var notice = h("div", { class: "stack" });
     container.appendChild(notice);
     container.appendChild(table);
@@ -6915,6 +7035,130 @@
           table.error = errorText(err);
         }
       }
+    }
+
+    var ROLE_OPTIONS = [
+      { value: "owner", label: "所有者（全部权限）" },
+      { value: "admin", label: "管理员（除用户管理与更新应用）" },
+      { value: "operator", label: "操作员（变更操作）" },
+      { value: "auditor", label: "审计员（审计与只读）" },
+      { value: "readonly", label: "只读" }
+    ];
+
+    function openUserDialog(existing) {
+      var dlg = document.createElement("np-dialog");
+      dlg.setAttribute("heading", existing ? "编辑用户 · " + existing.username : "新增用户");
+      dlg.setAttribute("size", "lg");
+      trackDialog(dlg);
+      var form = document.createElement("np-form");
+      form.setAttribute("submit-label", existing ? "保存修改" : "创建用户");
+      var fields = [
+        {
+          name: "username", label: "用户名", type: "text", required: true,
+          disabled: !!existing,
+          value: existing ? existing.username : "",
+          placeholder: "例如 ops-admin",
+          help: "2-64 位字母、数字、下划线、点或连字符；创建后不可修改。",
+          validate: function (value) {
+            if (!/^[A-Za-z0-9_.-]{2,64}$/.test(String(value || ""))) return "用户名只能包含字母、数字、下划线、点和连字符（2-64 位）。";
+            return "";
+          }
+        },
+        { name: "display_name", label: "显示名称", type: "text", value: existing ? (existing.display_name || "") : "", placeholder: "可选，用于界面显示" },
+        {
+          name: "role", label: "角色", type: "select", required: true,
+          value: existing ? existing.role : "operator",
+          options: ROLE_OPTIONS,
+          help: "所有者可管理用户；管理员可安装和管理插件，但不能管理用户。"
+        },
+        {
+          name: "password", label: existing ? "重置密码（留空不修改）" : "初始密码", type: "password",
+          required: !existing,
+          autocomplete: "new-password",
+          help: existing ? "填写后将重置该用户密码并注销其现有会话。" : "至少 8 个字符。",
+          validate: function (value) {
+            var v = String(value || "");
+            if (existing && !v) return "";
+            if (v.length < 8) return "密码至少需要 8 个字符。";
+            return "";
+          }
+        }
+      ];
+      if (existing) {
+        fields.push({
+          name: "disabled", label: "禁用该账户（禁用后无法登录，现有会话会被注销）",
+          type: "checkbox", value: !!existing.disabled
+        });
+      }
+      form.fields = fields;
+      form.addEventListener("np-submit", async function (ev) {
+        var values = ev.detail && ev.detail.values ? ev.detail.values : {};
+        form.setFormError("");
+        form.setBusy(true);
+        try {
+          if (!existing) {
+            await apiPost("/users", {
+              username: values.username,
+              display_name: values.display_name || "",
+              role: values.role,
+              password: values.password
+            });
+            toast("用户 " + values.username + " 已创建", "success");
+          } else {
+            var patch = {
+              display_name: values.display_name || "",
+              role: values.role,
+              disabled: !!values.disabled
+            };
+            if (values.password) patch.password = values.password;
+            await apiRequest("PATCH", "/users/" + encodeURIComponent(existing.username), { body: patch });
+            toast("用户 " + existing.username + " 已更新", "success");
+          }
+          if (disposed) return;
+          dlg.close();
+          load();
+        } catch (err) {
+          if (disposed || isAbort(err)) return;
+          form.setBusy(false);
+          form.setFormError(errorText(err));
+        }
+      });
+      dlg.appendChild(form);
+      document.body.appendChild(dlg);
+      dlg.open();
+    }
+
+    function confirmDeleteUser(user) {
+      var dlg = document.createElement("np-dialog");
+      dlg.setAttribute("heading", "删除用户 · " + user.username);
+      trackDialog(dlg);
+      var body = h("div", { class: "detail-block" });
+      dlg.appendChild(body);
+      body.appendChild(alertEl("warning", "确认删除该用户", "删除后该用户将立即无法登录，现有会话会被注销；此操作不可恢复。"));
+      var cancelBtn = makeBtn("取消", { tone: "ghost" });
+      var delBtn = makeBtn("删除用户", { tone: "primary", icon: "trash" });
+      cancelBtn.setAttribute("slot", "footer");
+      delBtn.setAttribute("slot", "footer");
+      dlg.appendChild(cancelBtn);
+      dlg.appendChild(delBtn);
+      cancelBtn.addEventListener("click", function () { dlg.close(); });
+      delBtn.addEventListener("click", async function () {
+        if (delBtn.disabled) return;
+        setButtonBusy(delBtn, true, "删除中…");
+        try {
+          await apiRequest("DELETE", "/users/" + encodeURIComponent(user.username));
+          if (disposed) return;
+          dlg.close();
+          toast("用户 " + user.username + " 已删除", "success");
+          load();
+        } catch (err) {
+          if (disposed || isAbort(err)) return;
+          setButtonBusy(delBtn, false);
+          toast(errorText(err), "danger");
+        }
+      });
+      document.body.appendChild(dlg);
+      dlg.open();
     }
 
     pageRoot.appendChild(page);
