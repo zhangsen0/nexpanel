@@ -173,6 +173,7 @@ cd nginx-manager
 
 NexScript 是开发期语言，仅支持面板插件所需的最小子集（函数、map/list/string/int、if/while、Host 调用）。完整语法与 Host API 见 [sdk/README.md](sdk/README.md)、[sdk/host_api.md](sdk/host_api.md) 与 [sdk/host-api.schema.json](sdk/host-api.schema.json)。
 插件服务能力提供者模型见 [docs/service-providers.md](docs/service-providers.md)。
+面向插件开发 Agent 的自包含手册（含完整 Host API 与语言附录）见 [PLUGIN_DEVELOPMENT_MANUAL.md](https://github.com/zhangsen0/nexpanel-plugins/blob/main/docs/PLUGIN_DEVELOPMENT_MANUAL.md)。
 
 ## 市场与发布
 
