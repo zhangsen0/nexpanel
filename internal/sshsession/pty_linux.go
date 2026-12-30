@@ -4,6 +4,7 @@ package sshsession
 
 import (
 	"os"
+	"os/exec"
 	"syscall"
 	"unsafe"
 )
@@ -27,6 +28,18 @@ func ioctlPtr(fd, req uintptr, arg unsafe.Pointer) error {
 		return errno
 	}
 	return nil
+}
+
+func configurePTYCmd(cmd *exec.Cmd) {
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Setctty: true, Ctty: 0}
+}
+
+func signalProcessGroup(pid int, force bool) {
+	sig := syscall.SIGHUP
+	if force {
+		sig = syscall.SIGKILL
+	}
+	_ = syscall.Kill(-pid, sig)
 }
 
 func openPTY() (*os.File, *os.File, error) {

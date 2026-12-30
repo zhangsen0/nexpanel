@@ -16,7 +16,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/zhangsen0/nexpanel/internal/errs"
@@ -261,7 +260,7 @@ func (m *Manager) open(_ context.Context, plugin, user string, args map[string]a
 	cmd.Stdin = slave
 	cmd.Stdout = slave
 	cmd.Stderr = slave
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Setctty: true, Ctty: 0}
+	configurePTYCmd(cmd)
 	if err := cmd.Start(); err != nil {
 		master.Close()
 		slave.Close()
@@ -437,14 +436,14 @@ func (s *session) terminate() {
 		closed := s.closed
 		s.mu.Unlock()
 		if !closed {
-			// SIGHUP to the session process group mirrors closing a real terminal.
+			// Hangup mirrors closing a real terminal; force kill follows shortly.
 			if s.cmd.Process != nil {
-				_ = syscall.Kill(-s.cmd.Process.Pid, syscall.SIGHUP)
+				signalProcessGroup(s.cmd.Process.Pid, false)
 			}
 			go func() {
 				time.Sleep(500 * time.Millisecond)
 				if s.cmd.Process != nil {
-					_ = syscall.Kill(-s.cmd.Process.Pid, syscall.SIGKILL)
+					signalProcessGroup(s.cmd.Process.Pid, true)
 				}
 				_ = s.ptmx.Close()
 			}()
