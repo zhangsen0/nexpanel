@@ -8,8 +8,10 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -199,30 +201,43 @@ func directFetchBytes(ctx context.Context, rawURL string, limit int64, headers m
 	if limit <= 0 {
 		return nil, false
 	}
-	reqCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
-	defer cancel()
-	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, rawURL, nil)
-	if err != nil {
-		return nil, false
+	// Use an explicit transport with no environment proxy and a unique query
+	// nonce per attempt so a cached edge copy of stable.json can never be
+	// paired with a newer/older .sig from another edge.
+	transport := &http.Transport{Proxy: nil}
+	client := &http.Client{Timeout: 15 * time.Second, Transport: transport}
+	for attempt := 0; attempt < 2; attempt++ {
+		u, err := url.Parse(rawURL)
+		if err != nil {
+			return nil, false
+		}
+		q := u.Query()
+		q.Set("_np", strconv.FormatInt(time.Now().UnixNano(), 10))
+		u.RawQuery = q.Encode()
+		reqCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
+		req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, u.String(), nil)
+		if err != nil {
+			cancel()
+			return nil, false
+		}
+		for k, v := range headers {
+			req.Header.Set(k, v)
+		}
+		req.Header.Set("Cache-Control", "no-cache")
+		req.Header.Set("Pragma", "no-cache")
+		resp, err := client.Do(req)
+		if err != nil {
+			cancel()
+			continue
+		}
+		data, rerr := io.ReadAll(io.LimitReader(resp.Body, limit+1))
+		resp.Body.Close()
+		cancel()
+		if rerr == nil && resp.StatusCode == http.StatusOK && int64(len(data)) <= limit {
+			return data, true
+		}
 	}
-	for k, v := range headers {
-		req.Header.Set(k, v)
-	}
-	req.Header.Set("Cache-Control", "no-cache")
-	client := &http.Client{Timeout: 20 * time.Second}
-	resp, err := client.Do(req)
-	if err != nil {
-		return nil, false
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return nil, false
-	}
-	data, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
-	if err != nil || int64(len(data)) > limit {
-		return nil, false
-	}
-	return data, true
+	return nil, false
 }
 
 func (u *Updater) signerKey(keys map[string]ed25519.PublicKey, id string) (ed25519.PublicKey, error) {
