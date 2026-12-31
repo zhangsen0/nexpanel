@@ -274,8 +274,10 @@ func (l Limits) Normalize() Limits {
 	if l.MemoryBytes <= 0 || l.MemoryBytes > 4*1024*1024 {
 		l.MemoryBytes = 4 * 1024 * 1024
 	}
-	if l.Timeout <= 0 || l.Timeout > 5*time.Second {
+	if l.Timeout <= 0 {
 		l.Timeout = 5 * time.Second
+	} else if l.Timeout > 5*time.Minute {
+		l.Timeout = 5 * time.Minute
 	}
 	if l.MaxOutput <= 0 || l.MaxOutput > 1024*1024 {
 		l.MaxOutput = 1024 * 1024

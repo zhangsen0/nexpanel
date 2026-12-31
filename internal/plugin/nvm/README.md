@@ -231,9 +231,9 @@ or caller/VM boundary.
 
 `Limits.Normalize` clamps each field: fuel `0` or `> MaxFuel` becomes 1,000,000;
 stack depth `<= 0` or `> MaxStack` becomes 256; memory `<= 0` or `> 4 MiB`
-becomes 4 MiB; timeout `<= 0` or `> 5s` becomes 5s; max output `<= 0` or `> 1 MiB`
-becomes 1 MiB. A timeout of exactly 5s is allowed; maximum memory/output caps
-are the documented 4 MiB/1 MiB.
+becomes 4 MiB; timeout `<= 0` defaults to 5s and values above 5 minutes are
+clamped to 5 minutes; max output `<= 0` or `> 1 MiB` becomes 1 MiB. The maximum
+memory/output caps are the documented 4 MiB/1 MiB.
 
 * **Fuel**: one unit per executed instruction, shared by all frames of the call
   (including nested calls). Exhaustion returns `PLUGIN_FUEL_EXHAUSTED` before
