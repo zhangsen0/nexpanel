@@ -16,7 +16,7 @@ const (
 
 	MaxMemoryBytes   = 4 * 1024 * 1024
 	MaxFuelPerCall   = 1_000_000
-	MaxTimeoutMS     = 5000
+	MaxTimeoutMS     = 300000
 	MaxOutputBytes   = 1 * 1024 * 1024
 	MaxNavigationDep = 2
 )

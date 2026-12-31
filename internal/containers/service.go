@@ -26,7 +26,7 @@ const (
 	// capability is the core primitive implemented by this package.
 	capability = "container.runtime"
 
-	defaultCommandTimeout = 60 * time.Second
+	defaultCommandTimeout = 300 * time.Second
 	defaultMaxOutputBytes = int64(1 << 20) // 1 MiB
 	defaultWorkDir        = "/"
 	fixedToolPath         = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
@@ -74,7 +74,7 @@ type Options struct {
 	// executables. It exists for tests. When empty, the fixed system tool
 	// directories are searched. Paths are never taken from PATH.
 	ToolDirs []string
-	// CommandTimeout bounds each runtime command. Zero means 60 seconds.
+	// CommandTimeout bounds each runtime command. Zero means 300 seconds.
 	CommandTimeout time.Duration
 	// MaxOutputBytes bounds captured stdout/stderr per command. Zero means
 	// 1 MiB. Output beyond the limit is discarded and flagged as truncated.
