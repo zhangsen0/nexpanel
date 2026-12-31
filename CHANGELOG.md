@@ -1,5 +1,11 @@
 # NexPanel 更新日志
 
+## [0.1.19] - 2026-12-31
+
+- `system.service.control` 新增 `daemon-reload` 动作（无需服务名），支持插件写入新的 systemd 单元后重新加载配置。
+- `http_profiles.allowed_hosts` 支持显式 `"*"` 通配符（由管理员在面板配置中授权，仍受 HTTPS 与环回/内网地址保护约束），便于订阅类插件拉取多个 HTTPS 订阅源。
+- 配合「节点与订阅」插件 (`network.node-subscription`)：原生 sing-box 多协议节点 + 远程订阅拉取 + Nginx 聚合订阅链接，不依赖容器运行时。
+
 ## [0.1.18] - 2026-12-31
 
 - 修复插件市场刷新/安装/更新在插件中心调用时固定约 5 秒超时（504 `PLUGIN_TIMEOUT`）的问题：`core.plugin-center` 插件调用超时由 5 秒提升到 300 秒。

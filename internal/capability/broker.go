@@ -216,7 +216,7 @@ func (b *Broker) Invoke(ctx context.Context, sc Context, capability, operation s
 	case "system.service.control":
 		name := stringArg(args, "name", "")
 		action := stringArg(args, "action", "")
-		if name == "" || action == "" {
+		if action == "" || (name == "" && action != "daemon-reload") {
 			return nil, errs.Invalid("服务名和操作不能为空")
 		}
 		if err := b.Adapter.ServiceControl(ctx, name, action); err != nil {
