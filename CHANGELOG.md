@@ -1,5 +1,11 @@
 # NexPanel 更新日志
 
+## [0.1.21] - 2026-12-31
+
+- `system.service.control` 新增 `enable` / `disable` 动作（systemd），供插件让新建服务开机自启。
+- `download.proxies` 自动把旧版默认镜像 `https://gh-proxy.org/` 迁移为新的默认前缀 `https://v4.gh-proxy.org/${url}`（自定义前缀不受影响）。
+- `install.sh` 默认安装版本更新到 0.1.21，并默认使用 `https://v4.gh-proxy.org/${url}` 前缀下载。
+
 ## [0.1.20] - 2026-12-31
 
 - 系统设置新增「下载代理」统一配置：支持前缀代理（默认 `https://v4.gh-proxy.org/${url}`，`${url}` 占位符替换为原始地址，可选用户名/密码 Basic 认证）、HTTP/HTTPS CONNECT 代理（可选账号密码）以及代理失败时直连回退；保存后立即作用于面板更新、插件市场刷新、插件安装/升级与核心插件自动更新，无需重启面板。

@@ -16,7 +16,7 @@ var serviceNamePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9@._:+-]{0,127
 
 var serviceActions = map[string]bool{
 	"start": true, "stop": true, "restart": true, "reload": true,
-	"daemon-reload": true,
+	"enable": true, "disable": true, "daemon-reload": true,
 }
 
 type serviceBackend struct {
@@ -178,7 +178,7 @@ func (a *Adapter) ServiceControl(ctx context.Context, name, action string) *errs
 	}
 	action = strings.ToLower(strings.TrimSpace(action))
 	if !serviceActions[action] {
-		e := errs.Invalid("service action must be one of start, stop, restart, reload, daemon-reload")
+		e := errs.Invalid("service action must be one of start, stop, restart, reload, enable, disable, daemon-reload")
 		e.Platform = platformName
 		return e
 	}
@@ -189,6 +189,20 @@ func (a *Adapter) ServiceControl(ctx context.Context, name, action string) *errs
 				"daemon-reload is only supported by systemd")
 		}
 		_, e := a.runCommand(ctx, contract.CapServiceControl, backend.tool, []string{"daemon-reload"}, 0)
+		return e
+	}
+	if action == "enable" || action == "disable" {
+		if !serviceNamePattern.MatchString(name) {
+			e := errs.Invalid("invalid service name")
+			e.Platform = platformName
+			return e
+		}
+		backend, ok := a.detectServiceBackend()
+		if !ok || backend.manager != "systemd" {
+			return contract.Unsupported(platformName, contract.CapServiceControl,
+				"enable/disable is only supported by systemd")
+		}
+		_, e := a.runCommand(ctx, contract.CapServiceControl, backend.tool, []string{action, name}, 0)
 		return e
 	}
 	if !serviceNamePattern.MatchString(name) {

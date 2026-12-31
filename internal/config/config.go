@@ -254,6 +254,18 @@ func (c *Config) Normalize() {
 			Hosts: []string{"github.com", "githubusercontent.com"},
 		}}
 	}
+	// Migrate the legacy default mirror prefix (gh-proxy.org) to the new
+	// default v4.gh-proxy.org/${url} form while leaving custom prefixes alone.
+	for i := range c.Download.Proxies {
+		pr := &c.Download.Proxies[i]
+		trimmed := strings.TrimSuffix(strings.TrimSpace(pr.Prefix), "/")
+		if trimmed == "https://gh-proxy.org" {
+			pr.Prefix = DefaultDownloadProxyPrefix
+			if len(pr.Hosts) == 0 {
+				pr.Hosts = []string{"github.com", "githubusercontent.com"}
+			}
+		}
+	}
 	if c.Download.MaxConcurrent <= 0 {
 		c.Download.MaxConcurrent = 1
 	}

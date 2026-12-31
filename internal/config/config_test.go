@@ -46,3 +46,21 @@ func TestAllowPackageInstallDefaultAndExplicitFalse(t *testing.T) {
 		t.Fatal("explicit allow_package_install=false must be preserved")
 	}
 }
+
+func TestNormalizeMigratesLegacyDefaultMirror(t *testing.T) {
+	c := Default()
+	c.Download.Proxies = []Proxy{{ID: "install-mirror", Prefix: "https://gh-proxy.org/", Enabled: true, Priority: 100}}
+	c.Normalize()
+	if len(c.Download.Proxies) != 1 || c.Download.Proxies[0].Prefix != DefaultDownloadProxyPrefix {
+		t.Fatalf("legacy default mirror not migrated: %+v", c.Download.Proxies)
+	}
+	if len(c.Download.Proxies[0].Hosts) == 0 {
+		t.Fatal("expected default github host scope after migration")
+	}
+	custom := Default()
+	custom.Download.Proxies = []Proxy{{ID: "x", Prefix: "https://mirror.example.com/", Enabled: true, Priority: 1}}
+	custom.Normalize()
+	if custom.Download.Proxies[0].Prefix != "https://mirror.example.com/" {
+		t.Fatal("custom mirror prefix must not be modified")
+	}
+}
