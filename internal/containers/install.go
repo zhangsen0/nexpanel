@@ -4,6 +4,9 @@ import (
 	"archive/tar"
 	"compress/gzip"
 	"context"
+	"crypto/tls"
+	"crypto/x509"
+	_ "embed"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -27,6 +30,24 @@ const (
 	serviceRestartTimeout = 60 * time.Second
 	installerDownloadMax  = 700 << 20 // 700 MiB safety bound for installers
 )
+
+//go:embed ca_bundle.crt
+var embeddedCABundle []byte
+
+// newInstallHTTPClient returns an HTTP client that trusts both the operating
+// system's CA store and the embedded Mozilla bundle. Minimal containers and
+// server images often ship without ca-certificates, which would otherwise make
+// the Docker static-binary fallback fail TLS verification.
+func newInstallHTTPClient(timeout time.Duration) *http.Client {
+	pool, err := x509.SystemCertPool()
+	if err != nil || pool == nil {
+		pool = x509.NewCertPool()
+	}
+	pool.AppendCertsFromPEM(embeddedCABundle)
+	tr := http.DefaultTransport.(*http.Transport).Clone()
+	tr.TLSClientConfig = &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12}
+	return &http.Client{Timeout: timeout, Transport: tr}
+}
 
 var defaultDockerMirrors = []string{
 	"https://docker.m.daocloud.io",
@@ -559,7 +580,10 @@ func (s *Service) installWithPackageManager(ctx context.Context, mgr packageMana
 		}
 		pkgs := []string{pkgName}
 		if name == "docker" {
-			pkgs = []string{"docker.io", "docker-ce", "docker"}
+			// Debian 13 ships docker-cli as a Recommends of docker.io; when we
+			// install with --no-install-recommends we must request it explicitly
+			// or the package succeeds without /usr/bin/docker.
+			pkgs = []string{"docker.io docker-cli", "docker.io", "docker-ce", "docker"}
 		}
 		return s.tryInstallPackages(ctx, steps, mgr, pkgs, 240*time.Second, []string{"DEBIAN_FRONTEND=noninteractive"})
 	case "dnf", "yum":
@@ -569,6 +593,11 @@ func (s *Service) installWithPackageManager(ctx context.Context, mgr packageMana
 				*steps = append(*steps, installStep{Name: "写入 Docker CE 仓库配置", Detail: repoPath, OK: true})
 				if ok, msg := s.tryInstallPackages(ctx, steps, mgr, []string{"docker-ce docker-ce-cli containerd.io docker-compose-plugin"}, 240*time.Second, nil); ok {
 					return true, ""
+				} else if strings.Contains(msg, "执行超时") {
+					// A repository timeout means further dnf/yum candidates would
+					// each wait for the same slow repos; go straight to the static
+					// binary fallback instead of delaying for many more minutes.
+					return false, msg
 				} else {
 					// Fall through to distribution packages (e.g. Fedora moby-engine/docker).
 					_ = msg
@@ -665,7 +694,7 @@ func dockerArch() string {
 }
 
 func (s *Service) httpGetFile(ctx context.Context, url, dest string, timeout time.Duration) (int64, string) {
-	hc := &http.Client{Timeout: timeout}
+	hc := newInstallHTTPClient(timeout)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return 0, "无法创建下载请求"
@@ -694,7 +723,7 @@ func (s *Service) httpGetFile(ctx context.Context, url, dest string, timeout tim
 }
 
 func fetchString(ctx context.Context, url string, timeout time.Duration) (string, string) {
-	hc := &http.Client{Timeout: timeout}
+	hc := newInstallHTTPClient(timeout)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return "", "无法创建请求"

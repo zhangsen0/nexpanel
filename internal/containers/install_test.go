@@ -4,6 +4,7 @@ import (
 	"archive/tar"
 	"compress/gzip"
 	"context"
+	"crypto/x509"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -281,5 +282,12 @@ func TestDockerMirrorURLAddsHTTPS(t *testing.T) {
 		if got[i] != want[i] {
 			t.Fatalf("got %#v want %#v", got, want)
 		}
+	}
+}
+
+func TestEmbeddedCABundleIsUsable(t *testing.T) {
+	pool := x509.NewCertPool()
+	if !pool.AppendCertsFromPEM(embeddedCABundle) {
+		t.Fatal("embedded CA bundle could not be parsed")
 	}
 }

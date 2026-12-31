@@ -188,11 +188,32 @@ func (u *Updater) fetchBytes(ctx context.Context, rawURL string, limit int64, to
 	if token != "" {
 		headers = map[string]string{"Authorization": "Bearer " + token}
 	}
-	// Update metadata changes with every release; fetching raw.githubusercontent.com
-	// directly avoids stale edge caches on GitHub proxy mirrors (which can lag
-	// behind a fresh release). Fall back to the configured downloader/proxy if
-	// direct access is unavailable.
-	if strings.HasPrefix(rawURL, "https://raw.githubusercontent.com/") {
+	rawMeta := strings.HasPrefix(rawURL, "https://raw.githubusercontent.com/")
+	downloadURL := rawURL
+	if rawMeta {
+		// Add a per-request nonce before going through the configured proxy.
+		// gh-proxy/CDN caches keyed by the full URL then treat every check as a
+		// MISS, so stable.json, its signature and notes are never paired from
+		// different edge versions.
+		if u, err := url.Parse(rawURL); err == nil {
+			q := u.Query()
+			q.Set("_np", strconv.FormatInt(time.Now().UnixNano(), 10))
+			u.RawQuery = q.Encode()
+			downloadURL = u.String()
+		}
+	}
+	// Prefer the configured downloader/proxy: in many networks direct access
+	// to raw.githubusercontent.com is blocked or times out. Fall back to a
+	// direct attempt if the proxy is unavailable.
+	if u.dl != nil {
+		var buf bytes.Buffer
+		if _, err := u.dl.DownloadWithHeaders(ctx, downloadURL, &buf, limit, headers); err == nil {
+			return buf.Bytes(), nil
+		} else if !rawMeta {
+			return nil, err
+		}
+	}
+	if rawMeta {
 		if b, ok := directFetchBytes(ctx, rawURL, limit, headers); ok {
 			return b, nil
 		}
@@ -200,11 +221,7 @@ func (u *Updater) fetchBytes(ctx context.Context, rawURL string, limit int64, to
 	if u.dl == nil {
 		return nil, errs.New(errs.DownloadFailed, "update downloader is not configured")
 	}
-	var buf bytes.Buffer
-	if _, err := u.dl.DownloadWithHeaders(ctx, rawURL, &buf, limit, headers); err != nil {
-		return nil, err
-	}
-	return buf.Bytes(), nil
+	return nil, errs.New(errs.DownloadFailed, "update metadata download failed")
 }
 
 func directFetchBytes(ctx context.Context, rawURL string, limit int64, headers map[string]string) ([]byte, bool) {
@@ -215,7 +232,7 @@ func directFetchBytes(ctx context.Context, rawURL string, limit int64, headers m
 	// nonce per attempt so a cached edge copy of stable.json can never be
 	// paired with a newer/older .sig from another edge.
 	transport := &http.Transport{Proxy: nil}
-	client := &http.Client{Timeout: 15 * time.Second, Transport: transport}
+	client := &http.Client{Timeout: 8 * time.Second, Transport: transport}
 	for attempt := 0; attempt < 2; attempt++ {
 		u, err := url.Parse(rawURL)
 		if err != nil {
@@ -224,7 +241,7 @@ func directFetchBytes(ctx context.Context, rawURL string, limit int64, headers m
 		q := u.Query()
 		q.Set("_np", strconv.FormatInt(time.Now().UnixNano(), 10))
 		u.RawQuery = q.Encode()
-		reqCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
+		reqCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
 		req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, u.String(), nil)
 		if err != nil {
 			cancel()
