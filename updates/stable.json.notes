@@ -1,3 +1,4 @@
-- `system.service.control` 新增 `daemon-reload` 动作（无需服务名），支持插件写入新的 systemd 单元后重新加载配置。
-- `http_profiles.allowed_hosts` 支持显式 `"*"` 通配符（由管理员在面板配置中授权，仍受 HTTPS 与环回/内网地址保护约束），便于订阅类插件拉取多个 HTTPS 订阅源。
-- 配合「节点与订阅」插件 (`network.node-subscription`)：原生 sing-box 多协议节点 + 远程订阅拉取 + Nginx 聚合订阅链接，不依赖容器运行时。
+- 系统设置新增「下载代理」统一配置：支持前缀代理（默认 `https://v4.gh-proxy.org/${url}`，`${url}` 占位符替换为原始地址，可选用户名/密码 Basic 认证）、HTTP/HTTPS CONNECT 代理（可选账号密码）以及代理失败时直连回退；保存后立即作用于面板更新、插件市场刷新、插件安装/升级与核心插件自动更新，无需重启面板。
+- 下载管理器支持 `${url}` 前缀占位符、按域名范围使用前缀代理（默认对 `github.com` / `githubusercontent.com` 生效）以及前缀代理 Basic 认证。
+- 面板升级后自动更新已安装的官方核心插件：启动时检测面板版本变化，后台刷新官方市场并把已安装核心插件升级到最新兼容稳定版；失败时保留旧版本标记并在下次启动重试，管理员已删除的插件不会被重新安装。
+- `install.sh` 默认 GitHub 下载前缀改为 `https://v4.gh-proxy.org/${url}`，支持直接填写带 `${url}` 占位符的前缀。
