@@ -236,6 +236,8 @@ func (s *Service) Invoke(ctx context.Context, operation string, args map[string]
 		return s.opRemove(ctx, args)
 	case "image_pull":
 		return s.opImagePull(ctx, args)
+	case "image_upgrade":
+		return s.opImageUpgrade(ctx, args)
 	case "image_remove":
 		return s.opImageRemove(ctx, args)
 	case "volume_create":

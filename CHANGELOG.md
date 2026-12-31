@@ -1,5 +1,13 @@
 # NexPanel 更新日志
 
+## [0.1.23] - 2026-12-31
+
+- 新增容器镜像升级能力（`container.control.image_upgrade`）：按容器当前镜像拉取最新版，镜像有更新时保留原配置（端口、环境变量、数据卷、网络、重启策略等）重建容器，命名卷数据保留；镜像未变化时自动跳过，重建失败时尝试回滚旧镜像。
+- 包含 0.1.22：`runtime_mirrors` 改由核心容器 Provider 统一写入容器镜像源配置，修复应用一键部署「镜像加速源」报 `CAPABILITY_DENIED: 当前插件未获得文件系统根目录授权`；容器命令默认超时提升到 30 分钟、插件 `timeout_ms` 上限提升到 1800000，修复首次拉取较大镜像报 `TASK_TIMEOUT: container runtime run timed out`。
+- 包含 0.1.22：新增 Docker 拉取代理配置（`runtime_pull_proxy_get` / `runtime_pull_proxy_set`），支持前缀镜像代理（默认 `https://v4.gh-proxy.org/${url}`，`nginx:latest` → `v4.gh-proxy.org/docker/nginx:latest`）、前缀账号密码、HTTP/HTTPS 代理与直连回退。
+- 包含 0.1.22：`paneld uninstall` 支持完全卸载（停止并删除服务、程序、配置、TLS、数据、日志、初始管理员文件与 7800 端口防火墙规则，支持 `--yes` / `--keep-data`）。
+- `install.sh` 默认安装版本更新到 0.1.23。
+
 ## [0.1.22] - 2026-12-31
 
 - 修复「应用一键部署 → 镜像加速源」报 `CAPABILITY_DENIED: 当前插件未获得文件系统根目录授权`：`container.control.runtime_mirrors` 现在由核心容器 Provider 统一写入 `/etc/containers/registries.conf.d/999-nexpanel-mirrors.conf`，并在检测到 Docker 时继续同步写入 `/etc/docker/daemon.json` 与重启 Docker 服务，插件无需再申请文件系统根目录授权。

@@ -82,7 +82,7 @@ Declaring a capability in plugin.json is a request, not a grant. Installation re
 | `filesystem.hash` | low | false |  | linux/amd64, linux/arm64, windows/amd64 | `hash` |
 | `filesystem.transfer` | high | true |  | linux/amd64, linux/arm64, windows/amd64 | `create_download` `create_upload` |
 | `container.read` | low | false | plugin | linux/amd64, linux/arm64, windows/amd64 | `status` `list` `inspect` `logs` `images` `volumes` `networks` |
-| `container.control` | high | true | plugin | linux/amd64, linux/arm64, windows/amd64 | `start` `stop` `restart` `kill` `remove` `image_pull` `image_remove` `volume_create` `volume_remove` `network_create` `network_remove` `runtime_install` `runtime_mirrors` `runtime_pull_proxy_get` `runtime_pull_proxy_set` |
+| `container.control` | high | true | plugin | linux/amd64, linux/arm64, windows/amd64 | `start` `stop` `restart` `kill` `remove` `image_pull` `image_remove` `volume_create` `volume_remove` `network_create` `network_remove` `runtime_install` `runtime_mirrors` `runtime_pull_proxy_get` `runtime_pull_proxy_set` `image_upgrade` |
 | `container.create` | high | true | plugin | linux/amd64, linux/arm64, windows/amd64 | `create` `run` |
 | `database.read` | low | false | plugin | linux/amd64, linux/arm64, windows/amd64 | `engines` `databases` `tables` `users` |
 | `database.manage` | high | true | plugin | linux/amd64, linux/arm64, windows/amd64 | `execute` |
@@ -1776,6 +1776,11 @@ Operations:
             "allow_direct_fallback": true
           }`
   - Errors: `CAPABILITY_DENIED`, `INVALID_ARGUMENT`, `UNSUPPORTED`, `OS_OPERATION_FAILED`
+- `image_upgrade` — Pull the latest image for an existing container and recreate it with the same configuration and volumes.
+  - Example args: `{
+            "id": "web"
+          }`
+  - Errors: `CAPABILITY_DENIED`, `INVALID_ARGUMENT`, `NOT_FOUND`, `UNSUPPORTED`, `TASK_TIMEOUT`, `OS_OPERATION_FAILED`
 
 Example:
 

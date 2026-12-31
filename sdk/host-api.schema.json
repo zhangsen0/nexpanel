@@ -4632,6 +4632,37 @@
             "UNSUPPORTED",
             "OS_OPERATION_FAILED"
           ]
+        },
+        {
+          "name": "image_upgrade",
+          "description": "Pull the latest image for an existing container and recreate it with the same configuration and volumes.",
+          "args_schema": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "image": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id"
+            ],
+            "additionalProperties": false
+          },
+          "returns": "map",
+          "example_args": {
+            "id": "web"
+          },
+          "errors": [
+            "CAPABILITY_DENIED",
+            "INVALID_ARGUMENT",
+            "NOT_FOUND",
+            "UNSUPPORTED",
+            "TASK_TIMEOUT",
+            "OS_OPERATION_FAILED"
+          ]
         }
       ],
       "examples": [
