@@ -1,4 +1,3 @@
-- 修复插件市场刷新/安装/更新在插件中心调用时固定约 5 秒超时（504 `PLUGIN_TIMEOUT`）的问题：`core.plugin-center` 插件调用超时由 5 秒提升到 300 秒。
-- 默认启用软件包安装能力（`allow_package_install` 默认 `true`，仍可在 `paneld.json` 显式设为 `false` 关闭），并在配置加载时保留显式关闭设置；修复 PHP 多版本管理点击「安装软件包」返回 `UNSUPPORTED: 管理员未启用软件安装能力` 的问题。
-- `web.php-manager` 插件调用超时由 5 秒提升到 300 秒，避免 `dnf`/`apt` 等真实软件包安装因耗时较长被中断。
-- 补齐真实服务链路测试覆盖：Nginx 站点管理、PHP-FPM、MariaDB、PostgreSQL、Redis、FirewallD 及插件市场安装/卸载均实际部署验证。
+- `system.service.control` 新增 `daemon-reload` 动作（无需服务名），支持插件写入新的 systemd 单元后重新加载配置。
+- `http_profiles.allowed_hosts` 支持显式 `"*"` 通配符（由管理员在面板配置中授权，仍受 HTTPS 与环回/内网地址保护约束），便于订阅类插件拉取多个 HTTPS 订阅源。
+- 配合「节点与订阅」插件 (`network.node-subscription`)：原生 sing-box 多协议节点 + 远程订阅拉取 + Nginx 聚合订阅链接，不依赖容器运行时。

@@ -1,35 +1,35 @@
 {
   "schema_version": 1,
   "channel": "stable",
-  "version": "0.1.18",
-  "published_at": "2026-12-31T06:33:18Z",
+  "version": "0.1.19",
+  "published_at": "2026-12-31T06:56:44Z",
   "min_supported_version": "0.1.0",
   "artifacts": [
     {
       "os": "linux",
       "arch": "amd64",
-      "url": "https://github.com/zhangsen0/nexpanel/releases/download/v0.1.18/paneld-linux-amd64",
+      "url": "https://github.com/zhangsen0/nexpanel/releases/download/v0.1.19/paneld-linux-amd64",
       "size_bytes": 10420372,
-      "sha256": "5446f69e4c516f4e2876ad57f75e7c9d347a95502ae4d0a5febd71bc418b2474",
-      "signature": "4O7qoGmwlBBq6iaJUr1upil0s84qpp794ZUQHog25pA3c51Y6acykJBLMBXp6RzyHSY0S+VY7RGlckkPrfqfCQ==",
+      "sha256": "b27346e70136caa451eafbb487b0f40c14214b6d96ebbad2e8021c80d8fa99f9",
+      "signature": "o59UFf/esdHB8IxMDD4z6OzdcZONMBacnhq8sYuhZRhkRX1wd5Yw6i+vogrJ3072ocwYzR8+7Wdv5nxkIVGBAw==",
       "key_id": "nexpanel-2026"
     },
     {
       "os": "linux",
       "arch": "arm64",
-      "url": "https://github.com/zhangsen0/nexpanel/releases/download/v0.1.18/paneld-linux-arm64",
+      "url": "https://github.com/zhangsen0/nexpanel/releases/download/v0.1.19/paneld-linux-arm64",
       "size_bytes": 9830548,
-      "sha256": "069fd0ff476c9fd1cdc1b93f6389b7cbc342b5aef1fc4c5436e0e17967a9a18a",
-      "signature": "TZcZDrRkdDX0L8OTM+BGOIujjRU4dZNIiaie49I3a3QQUv2NaFbDdMFUlpuTgaYLwZA5YriBPDUZLvFEqX3cDg==",
+      "sha256": "2c8dff880bcfff0c784c02fe883256b4ec9c015f8a767744aeeec182d3c7fd00",
+      "signature": "Qw5n308Iq7ldzmfAt+PQwtHBFxahRI4mZmOzQvNmJS0s+k2jC2MPeXgSAOr+NFZNf8uGHrLqxzpymZtz57tVCw==",
       "key_id": "nexpanel-2026"
     },
     {
       "os": "windows",
       "arch": "amd64",
-      "url": "https://github.com/zhangsen0/nexpanel/releases/download/v0.1.18/paneld-windows-amd64.exe",
+      "url": "https://github.com/zhangsen0/nexpanel/releases/download/v0.1.19/paneld-windows-amd64.exe",
       "size_bytes": 10685952,
-      "sha256": "caf4e35880bd2f9eae995a219ffdf78bc03e5e50767ee57b347fc851314adca0",
-      "signature": "Ux1rTAz00E0z/AEwOxh1BFc15NSJFCNilCIFqR9OAOxjVJYUcIKR80NDvoc9Ove5o2uRcUNyuZh8lIMAvI+kBw==",
+      "sha256": "96a5b158f8e102426d89f00b1804d09e9cef894b1118257b3990371c647c01b9",
+      "signature": "aiKQL/xnKvW3JkTmVYTVJz5n8ExlLsI5x9oMhG6RCuESz+Wdyq0bgRKp7SrBFnypheRZyKM+rTezolZts2kODw==",
       "key_id": "nexpanel-2026"
     }
   ]
