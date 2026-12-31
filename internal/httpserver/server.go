@@ -73,6 +73,8 @@ func (s *Server) routes() {
 	m.HandleFunc("GET /api/v1/system/identity", s.withAuth(s.handleIdentity))
 	m.HandleFunc("GET /api/v1/system/capabilities", s.withAuth(s.handleCapabilities))
 	m.HandleFunc("GET /api/v1/system/metrics", s.withAuth(s.handleMetrics))
+	m.HandleFunc("GET /api/v1/system/download-settings", s.withAuth(s.handleDownloadSettingsGet))
+	m.HandleFunc("POST /api/v1/system/download-settings", s.withAuth(s.handleDownloadSettingsSave))
 	m.HandleFunc("GET /api/v1/system/update/check", s.withAuth(s.handleUpdateCheck))
 	m.HandleFunc("POST /api/v1/system/update/apply", s.withAuth(s.handleUpdateApply))
 
@@ -1169,6 +1171,31 @@ func (s *Server) handleUserDelete(w http.ResponseWriter, r *http.Request, sess *
 }
 
 // ---------- update ----------
+
+func (s *Server) handleDownloadSettingsGet(w http.ResponseWriter, r *http.Request, sess *auth.Session) {
+	if !requireCap(w, r, sess, "system.settings.read") {
+		return
+	}
+	writeOK(w, r, s.app.DownloadSettings())
+}
+
+func (s *Server) handleDownloadSettingsSave(w http.ResponseWriter, r *http.Request, sess *auth.Session) {
+	if !requireCap(w, r, sess, "system.settings.write") {
+		return
+	}
+	var req core.DownloadSettings
+	if e := decodeJSON(w, r, &req); e != nil {
+		writeErr(w, r, e)
+		return
+	}
+	out, e := s.app.SaveDownloadSettings(req)
+	if e != nil {
+		writeErr(w, r, e)
+		return
+	}
+	s.record(r, "system.settings.write", "download", "download", "success", "")
+	writeOK(w, r, out)
+}
 
 func (s *Server) handleUpdateCheck(w http.ResponseWriter, r *http.Request, sess *auth.Session) {
 	if !requireCap(w, r, sess, "update.read") {

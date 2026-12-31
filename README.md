@@ -34,12 +34,12 @@
 ### 一键安装（默认镜像代理，安装后自启动）
 
 ```bash
-curl -fsSL https://gh-proxy.org/https://raw.githubusercontent.com/zhangsen0/nexpanel/main/install.sh | sudo sh
+curl -fsSL https://v4.gh-proxy.org/https://raw.githubusercontent.com/zhangsen0/nexpanel/main/install.sh | sudo sh
 ```
 
 脚本会：
 
-- 通过默认镜像 `https://gh-proxy.org/` 下载 `paneld` 发布包（代理失败自动回退直连）；
+- 通过默认镜像 `https://v4.gh-proxy.org/${url}` 下载 `paneld` 发布包（代理失败自动回退直连）；
 - 校验 `SHA256SUMS` 并执行 `paneld --doctor`；
 - 安装到 `/usr/local/bin/paneld`，创建 `/etc/nexpanel`、`/var/lib/nexpanel`；
 - 首次安装生成每机独立的 TLS 自签证书，默认监听 `0.0.0.0:7800` HTTPS，可直接通过外网 IP 访问（浏览器会提示证书不受信任，生产建议替换为受信任证书/域名证书）；
@@ -59,7 +59,7 @@ https://<server-public-ip>:7800/
 云安全组/防火墙需允许 TCP 7800。若只希望本地监听，可显式使用：
 
 ```bash
-curl -fsSL https://gh-proxy.org/https://raw.githubusercontent.com/zhangsen0/nexpanel/main/install.sh | sudo env NEXPANEL_LOOPBACK_ONLY=1 sh
+curl -fsSL https://v4.gh-proxy.org/https://raw.githubusercontent.com/zhangsen0/nexpanel/main/install.sh | sudo env NEXPANEL_LOOPBACK_ONLY=1 sh
 ```
 
 然后通过 SSH 隧道访问 `http://127.0.0.1:7800`。安装/登录后请修改初始密码。需要直连 GitHub 时使用 `NEXPANEL_MIRROR=direct`；已有受信任证书可通过 `NEXPANEL_TLS_CERT`、`NEXPANEL_TLS_KEY` 指定。

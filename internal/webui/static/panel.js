@@ -6615,6 +6615,7 @@
 
     var identityCard = npCard("主机信息", { icon: "server" });
     var updateCard = npCard("面板更新", { icon: "rocket" });
+    var downloadCard = npCard("下载代理", { icon: "settings", subheading: "统一配置面板更新、插件市场与插件安装等下载使用的代理，支持前缀代理与 HTTP 代理。" });
     var capsCard = npCard("系统能力", { icon: "shield", subheading: "由系统适配器上报的能力清单；不支持的能力会附带原因。" });
     var usersCard = npCard("用户管理", { icon: "users" });
     var openUsersBtn = makeBtn("打开用户管理", { tone: "ghost", small: true, onClick: function () { go("/users"); } });
@@ -6627,10 +6628,12 @@
     lower.appendChild(capsCard);
     lower.appendChild(usersCard);
     page.appendChild(topRow);
+    page.appendChild(downloadCard);
     page.appendChild(lower);
 
     var identityState = { loading: true, error: null, data: null };
     var updateState = { loading: true, error: null, data: null };
+    var downloadState = { loading: true, error: null, data: null, saving: false };
     var capsState = { loading: true, error: null, data: null };
     var usersState = { loading: true, error: null, data: null };
 
@@ -6860,6 +6863,115 @@
       if (!disposed) renderUpdate();
     }
 
+    function renderDownloadSettings() {
+      clear(downloadCard);
+      if (downloadState.loading && !downloadState.data) {
+        downloadCard.appendChild(loadingBlock("正在读取下载代理配置…"));
+        return;
+      }
+      if (downloadState.error) {
+        downloadCard.appendChild(alertEl("danger", "下载代理配置加载失败", errorText(downloadState.error)));
+        var retryRow = h("div", { class: "row", style: { marginTop: "10px" } });
+        retryRow.appendChild(makeBtn("重试", { small: true, icon: "refresh", onClick: function () { loadDownloadSettings(); } }));
+        downloadCard.appendChild(retryRow);
+        return;
+      }
+      var d = downloadState.data && typeof downloadState.data === "object" ? downloadState.data : {};
+      var defaultPrefix = d.default_prefix || "https://v4.gh-proxy.org/${url}";
+      var prefixInput = h("input", { class: "input", type: "text", value: d.prefix || "", placeholder: defaultPrefix, autocomplete: "off", spellcheck: false });
+      var prefixUserInput = h("input", { class: "input", type: "text", value: d.prefix_username || "", placeholder: "可选，前缀代理使用 Basic 认证时填写", autocomplete: "off" });
+      var prefixPassInput = h("input", { class: "input", type: "password", value: d.prefix_password || "", placeholder: "可选，前缀代理密码", autocomplete: "new-password" });
+      var httpProxyInput = h("input", { class: "input", type: "text", value: d.http_proxy || "", placeholder: "可选，例如 http://1.2.3.4:7890 或 https://proxy.example.com:8443", autocomplete: "off", spellcheck: false });
+      var httpUserInput = h("input", { class: "input", type: "text", value: d.http_proxy_username || "", placeholder: "可选，HTTP 代理用户名", autocomplete: "off" });
+      var httpPassInput = h("input", { class: "input", type: "password", value: d.http_proxy_password || "", placeholder: "可选，HTTP 代理密码", autocomplete: "new-password" });
+      var directInput = h("input", { type: "checkbox", checked: d.allow_direct_fallback !== false });
+      var directLabel = h("label", { class: "row", style: { gap: "6px", cursor: "pointer" } }, directInput, h("span", { text: "代理失败时允许直连回退" }));
+
+      function field(labelText, input, helpText, span2) {
+        var wrap = h("label", { class: "field" + (span2 ? " span-2" : "") });
+        wrap.appendChild(h("span", { class: "field-label", text: labelText }));
+        wrap.appendChild(input);
+        if (helpText) wrap.appendChild(h("span", { class: "field-help", text: helpText }));
+        return wrap;
+      }
+      var form = h("div", { class: "form-grid" },
+        field("前缀代理地址（GitHub 下载加速）", prefixInput, "默认 " + defaultPrefix + "，其中 ${url} 会被替换为真实下载地址；留空表示不使用前缀代理。", true),
+        field("前缀代理用户名", prefixUserInput, "没有账号密码时留空。"),
+        field("前缀代理密码", prefixPassInput, "没有账号密码时留空。"),
+        field("HTTP 代理地址", httpProxyInput, "可选的标准 HTTP/HTTPS CONNECT 代理，例如 http://host:port；没有则留空。", true),
+        field("HTTP 代理用户名", httpUserInput, "没有账号密码时留空。"),
+        field("HTTP 代理密码", httpPassInput, "没有账号密码时留空。"),
+        h("div", { class: "field span-2" }, directLabel)
+      );
+      downloadCard.appendChild(form);
+      var note = alertEl("info", "统一生效范围", "以上代理配置同时用于面板自身更新（更新说明与程序包）、插件市场刷新、插件安装/升级以及核心插件自动更新，保存后立即生效，无需重启面板。");
+      note.style.marginTop = "10px";
+      downloadCard.appendChild(note);
+      var actions = h("div", { class: "row", style: { marginTop: "10px" } });
+      var saveBtn = makeBtn("保存代理设置", {
+        tone: "primary",
+        icon: "check",
+        onClick: async function () {
+          if (downloadState.saving) return;
+          var body = {
+            prefix: prefixInput.value.trim(),
+            prefix_username: prefixUserInput.value.trim(),
+            prefix_password: prefixPassInput.value,
+            http_proxy: httpProxyInput.value.trim(),
+            http_proxy_username: httpUserInput.value.trim(),
+            http_proxy_password: httpPassInput.value,
+            allow_direct_fallback: !!directInput.checked
+          };
+          downloadState.saving = true;
+          setButtonBusy(saveBtn, true, "保存中…");
+          try {
+            var saved = await apiPost("/system/download-settings", body);
+            if (disposed) return;
+            downloadState.data = saved && typeof saved === "object" ? saved : body;
+            toast("下载代理设置已保存并生效", "success");
+            renderDownloadSettings();
+          } catch (err) {
+            if (disposed) return;
+            toast(errorText(err), "danger");
+          } finally {
+            downloadState.saving = false;
+            if (!disposed) setButtonBusy(saveBtn, false);
+          }
+        }
+      });
+      actions.appendChild(saveBtn);
+      actions.appendChild(makeBtn("恢复默认前缀", {
+        small: true,
+        tone: "ghost",
+        icon: "refresh",
+        onClick: function () {
+          prefixInput.value = defaultPrefix;
+          prefixUserInput.value = "";
+          prefixPassInput.value = "";
+          toast("已填入默认前缀，点击“保存代理设置”才会生效", "info");
+        }
+      }));
+      downloadCard.appendChild(actions);
+    }
+
+    async function loadDownloadSettings() {
+      downloadState.loading = true;
+      downloadState.error = null;
+      if (!downloadState.data) renderDownloadSettings();
+      try {
+        var data = await apiGet("/system/download-settings", { signal: controller.signal });
+        if (disposed) return;
+        downloadState.data = data;
+        downloadState.error = null;
+        downloadState.loading = false;
+      } catch (err) {
+        if (disposed || isAbort(err)) return;
+        downloadState.error = err;
+        downloadState.loading = false;
+      }
+      if (!disposed) renderDownloadSettings();
+    }
+
     function renderCapabilities() {
       clear(capsCard);
       if (capsState.loading && !capsState.data) {
@@ -6999,7 +7111,7 @@
     async function refreshAll() {
       setButtonBusy(refreshAllBtn, true, "刷新中…");
       try {
-        await Promise.all([loadIdentity(), loadCapabilities(), loadUpdate(), loadUsers()]);
+        await Promise.all([loadIdentity(), loadCapabilities(), loadUpdate(), loadUsers(), loadDownloadSettings()]);
       } finally {
         if (!disposed) setButtonBusy(refreshAllBtn, false);
       }
@@ -7010,6 +7122,7 @@
     loadCapabilities();
     loadUpdate();
     loadUsers();
+    loadDownloadSettings();
 
     return function cleanup() {
       disposed = true;

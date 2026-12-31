@@ -601,3 +601,36 @@ func TestMaxConcurrent(t *testing.T) {
 		t.Fatalf("max concurrency = %d, want 1", maxActive.Load())
 	}
 }
+
+func TestBuildCandidatesPlaceholderAndHostScope(t *testing.T) {
+	cfg := Config{
+		AllowDirectFallback: true,
+		Proxies: []Proxy{{
+			ID: "gh", Prefix: "https://v4.gh-proxy.org/${url}", Enabled: true, Priority: 10,
+			Hosts: []string{"github.com", "githubusercontent.com"},
+		}},
+	}
+	got, err := BuildCandidates("https://github.com/a/b/releases/download/v1/x", cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || got[0].URL != "https://v4.gh-proxy.org/https://github.com/a/b/releases/download/v1/x" {
+		t.Fatalf("unexpected candidates: %+v", got)
+	}
+	if got[1].URL != "https://github.com/a/b/releases/download/v1/x" || !got[1].Direct {
+		t.Fatalf("expected direct fallback, got %+v", got[1])
+	}
+	// Non-GitHub hosts skip the GitHub prefix proxy and only use direct fallback.
+	got, err = BuildCandidates("https://example.com/file", cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || !got[0].Direct {
+		t.Fatalf("expected only direct candidate for non-GitHub host: %+v", got)
+	}
+	// raw.githubusercontent.com matches the githubusercontent.com suffix.
+	got, err = BuildCandidates("https://raw.githubusercontent.com/o/r/main/stable.json", cfg)
+	if err != nil || len(got) != 2 || got[0].ProxyID != "gh" {
+		t.Fatalf("expected proxy for raw github: %+v err=%v", got, err)
+	}
+}

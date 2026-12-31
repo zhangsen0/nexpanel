@@ -15,6 +15,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"crypto/tls"
+	"encoding/base64"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -39,10 +40,13 @@ const (
 
 // Proxy is one configured download proxy prefix.
 type Proxy struct {
-	ID       string `json:"id"`
-	Prefix   string `json:"prefix"`
-	Enabled  bool   `json:"enabled"`
-	Priority int    `json:"priority"`
+	ID       string   `json:"id"`
+	Prefix   string   `json:"prefix"`
+	Enabled  bool     `json:"enabled"`
+	Priority int      `json:"priority"`
+	Hosts    []string `json:"hosts,omitempty"`
+	Username string   `json:"username,omitempty"`
+	Password string   `json:"password,omitempty"`
 }
 
 // Config is the market download configuration (architecture section 6.4).
@@ -168,6 +172,24 @@ func ValidateURL(ctx context.Context, raw string, opts DownloaderOptions) (*url.
 	return newHostPolicy(opts).validate(ctx, raw)
 }
 
+func hostMatches(host string, patterns []string) bool {
+	host = strings.ToLower(strings.TrimSuffix(host, "."))
+	for _, raw := range patterns {
+		pat := strings.ToLower(strings.TrimSpace(strings.TrimSuffix(raw, ".")))
+		if pat == "" {
+			continue
+		}
+		if pat == "*" {
+			return true
+		}
+		pat = strings.TrimPrefix(pat, "*.")
+		if host == pat || strings.HasSuffix(host, "."+pat) {
+			return true
+		}
+	}
+	return false
+}
+
 // BuildCandidates derives the ordered attempt list for originalURL.
 //
 // Enabled proxies are sorted by ascending Priority (stable for equal
@@ -203,15 +225,26 @@ func BuildCandidates(originalURL string, cfg Config) ([]Candidate, error) {
 			add(Candidate{URL: originalURL, ProxyID: p.ID, Direct: true})
 			continue
 		}
-		pu, err := url.Parse(p.Prefix)
-		if err != nil || pu.Scheme != "https" || pu.Host == "" {
-			return nil, errs.Invalid("proxy %q prefix must be an absolute https URL", p.ID)
-		}
-		// Never re-apply a prefix the original URL already carries.
-		if strings.HasPrefix(originalURL, p.Prefix) {
+		if len(p.Hosts) > 0 && !hostMatches(u.Hostname(), p.Hosts) {
 			continue
 		}
-		add(Candidate{URL: p.Prefix + originalURL, ProxyID: p.ID})
+		hasPlaceholder := strings.Contains(p.Prefix, "${url}")
+		testPrefix := strings.ReplaceAll(p.Prefix, "${url}", "https://github.com/example/release")
+		pu, err := url.Parse(testPrefix)
+		if err != nil || pu.Scheme != "https" || pu.Host == "" || pu.User != nil {
+			return nil, errs.Invalid("proxy %q prefix must be an absolute https URL (use username/password fields for credentials)", p.ID)
+		}
+		candidateURL := p.Prefix + originalURL
+		if hasPlaceholder {
+			candidateURL = strings.ReplaceAll(p.Prefix, "${url}", originalURL)
+		} else if strings.HasPrefix(originalURL, p.Prefix) {
+			// Never re-apply a prefix the original URL already carries.
+			continue
+		}
+		if candidateURL == originalURL {
+			continue
+		}
+		add(Candidate{URL: candidateURL, ProxyID: p.ID})
 	}
 	if cfg.AllowDirectFallback {
 		add(Candidate{URL: originalURL, Direct: true})
@@ -336,6 +369,30 @@ func resetWriter(dest io.Writer, written int64) error {
 	}
 }
 
+func hasHeader(headers map[string]string, name string) bool {
+	for k := range headers {
+		if strings.EqualFold(k, name) {
+			return true
+		}
+	}
+	return false
+}
+
+// proxyAuthHeader returns a Basic Authorization header for a prefix proxy
+// that was configured with explicit username/password fields.
+func (d *Downloader) proxyAuthHeader(proxyID string) string {
+	if proxyID == "" {
+		return ""
+	}
+	for _, p := range d.cfg.Proxies {
+		if p.ID == proxyID && (p.Username != "" || p.Password != "") {
+			token := base64.StdEncoding.EncodeToString([]byte(p.Username + ":" + p.Password))
+			return "Basic " + token
+		}
+	}
+	return ""
+}
+
 func (d *Downloader) tryCandidate(ctx context.Context, cand Candidate, dest io.Writer, limit int64, headers map[string]string) (Result, error) {
 	current, err := d.policy.validate(ctx, cand.URL)
 	if err != nil {
@@ -348,6 +405,9 @@ func (d *Downloader) tryCandidate(ctx context.Context, cand Candidate, dest io.W
 	}
 	currentHeaders := headers
 	applyHeaders(req, currentHeaders)
+	if credHeader := d.proxyAuthHeader(cand.ProxyID); credHeader != "" && !hasHeader(currentHeaders, "Authorization") {
+		req.Header.Set("Authorization", credHeader)
+	}
 	redirects := 0
 	for {
 		resp, err := d.client.Do(req)

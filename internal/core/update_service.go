@@ -83,6 +83,16 @@ func NewUpdateService(cfg config.Config, version, platform string, log *logging.
 	}, nil
 }
 
+// ReloadDownloadConfig hot-swaps the updater downloader after proxy settings change.
+func (s *UpdateService) ReloadDownloadConfig(cfg config.Download) {
+	if s == nil || s.up == nil {
+		return
+	}
+	dl := newProxyDownloader(config.Config{Download: cfg})
+	s.up.SetDownloader(dl)
+	s.cfg.Download = cfg
+}
+
 // Check fetches and verifies update metadata and selects a compatible
 // artifact. It does not download or execute anything.
 func (s *UpdateService) Check(ctx context.Context) (any, *errs.Error) {

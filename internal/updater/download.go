@@ -112,7 +112,8 @@ func (u *Updater) Download(ctx context.Context, meta *Metadata, artifact *Artifa
 	if err := VerifyArtifactSignature(meta, *artifact, pub); err != nil {
 		return fail(err)
 	}
-	if u.dl == nil {
+	dl := u.downloader()
+	if dl == nil {
 		return fail(errs.New(errs.DownloadFailed, "update downloader is not configured"))
 	}
 	if err := os.MkdirAll(u.stagingDir, 0o700); err != nil {
@@ -134,7 +135,7 @@ func (u *Updater) Download(ctx context.Context, meta *Metadata, artifact *Artifa
 			_ = os.Remove(tmpName)
 		}
 	}()
-	res, err := u.dl.Download(ctx, artifact.URL, tmp, artifact.SizeBytes)
+	res, err := dl.Download(ctx, artifact.URL, tmp, artifact.SizeBytes)
 	if err != nil {
 		return fail(err)
 	}

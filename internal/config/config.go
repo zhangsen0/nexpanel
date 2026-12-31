@@ -25,7 +25,16 @@ type Proxy struct {
 	Prefix   string `json:"prefix"`
 	Enabled  bool   `json:"enabled"`
 	Priority int    `json:"priority"`
+	// Hosts optionally restricts this prefix proxy to matching hosts (exact
+	// or subdomain suffix). Empty means all hosts.
+	Hosts []string `json:"hosts,omitempty"`
+	// Optional Basic auth credentials for the prefix proxy.
+	Username string `json:"username,omitempty"`
+	Password string `json:"password,omitempty"`
 }
+
+// DefaultDownloadProxyPrefix is the built-in GitHub download accelerator.
+const DefaultDownloadProxyPrefix = "https://v4.gh-proxy.org/${url}"
 
 type Download struct {
 	MaxConcurrent       int     `json:"max_concurrent"`
@@ -60,6 +69,8 @@ type HTTPProfile struct {
 type HTTPProfiles = map[string]HTTPProfile
 
 type Config struct {
+	// ConfigPath records where this config was loaded from (not serialized).
+	ConfigPath     string   `json:"-"`
 	Listen         string   `json:"listen"`
 	TLSCert        string   `json:"tls_cert,omitempty"`
 	TLSKey         string   `json:"tls_key,omitempty"`
@@ -110,7 +121,11 @@ func Default() Config {
 		Download: Download{
 			MaxConcurrent: 1, TimeoutSeconds: 180, MaxRedirects: 5,
 			MaxPackageBytes: 512 * 1024 * 1024, AllowDirectFallback: true,
-			Proxies: []Proxy{},
+			Proxies: []Proxy{{
+				ID: "gh-proxy", Prefix: DefaultDownloadProxyPrefix,
+				Enabled: true, Priority: 10,
+				Hosts: []string{"github.com", "githubusercontent.com"},
+			}},
 		},
 		AllowPackageInstall: true,
 		SessionIdleMinutes:  30,
@@ -152,6 +167,7 @@ func Default() Config {
 // created=false; the caller may choose to write a default file.
 func Load(path string) (c Config, created bool, err error) {
 	c = Default()
+	c.ConfigPath = path
 	b, err := os.ReadFile(path)
 	if os.IsNotExist(err) {
 		return c, false, nil
@@ -176,6 +192,44 @@ func Load(path string) (c Config, created bool, err error) {
 	return c, true, nil
 }
 
+// Save writes the config atomically with 0600 permissions.
+func Save(path string, c Config) error {
+	if path == "" {
+		return fmt.Errorf("config path is empty")
+	}
+	b, err := json.MarshalIndent(c, "", "  ")
+	if err != nil {
+		return err
+	}
+	b = append(b, '\n')
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(dir, ".paneld.json.*")
+	if err != nil {
+		return err
+	}
+	name := tmp.Name()
+	defer os.Remove(name)
+	if err := tmp.Chmod(0o600); err != nil {
+		tmp.Close()
+		return err
+	}
+	if _, err := tmp.Write(b); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Sync(); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(name, path)
+}
+
 // Normalize fills zero values. It never lowers explicit security settings.
 func (c *Config) Normalize() {
 	if c.Listen == "" {
@@ -192,6 +246,13 @@ func (c *Config) Normalize() {
 		if c.LogDir == "" {
 			c.LogDir = d.LogDir
 		}
+	}
+	if c.Download.Proxies == nil {
+		c.Download.Proxies = []Proxy{{
+			ID: "gh-proxy", Prefix: DefaultDownloadProxyPrefix,
+			Enabled: true, Priority: 10,
+			Hosts: []string{"github.com", "githubusercontent.com"},
+		}}
 	}
 	if c.Download.MaxConcurrent <= 0 {
 		c.Download.MaxConcurrent = 1

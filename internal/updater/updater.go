@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/zhangsen0/nexpanel/internal/errs"
@@ -82,7 +83,7 @@ type Updater struct {
 	binaryPath      string
 	store           StateStore
 	audit           AuditSink
-	dl              *proxy.Downloader
+	dl              atomic.Pointer[proxy.Downloader]
 	trustedKeys     map[string]ed25519.PublicKey
 	selfTestTimeout time.Duration
 	mu              sync.Mutex
@@ -133,9 +134,9 @@ func NewUpdater(opts Options) (*Updater, error) {
 		binaryPath:      absBin,
 		store:           opts.StateStore,
 		audit:           opts.Audit,
-		dl:              opts.Downloader,
 		selfTestTimeout: opts.SelfTestTimeout,
 	}
+	u.dl.Store(opts.Downloader)
 	if u.store == nil {
 		u.store = NewMemoryStateStore()
 	}
@@ -183,6 +184,13 @@ func (u *Updater) FetchText(ctx context.Context, rawURL string, limit int64) (st
 	return strings.TrimSpace(string(b)), nil
 }
 
+// SetDownloader hot-swaps the downloader used for metadata and artifacts.
+func (u *Updater) SetDownloader(dl *proxy.Downloader) {
+	u.dl.Store(dl)
+}
+
+func (u *Updater) downloader() *proxy.Downloader { return u.dl.Load() }
+
 func (u *Updater) fetchBytes(ctx context.Context, rawURL string, limit int64, token string) ([]byte, error) {
 	var headers map[string]string
 	if token != "" {
@@ -205,9 +213,10 @@ func (u *Updater) fetchBytes(ctx context.Context, rawURL string, limit int64, to
 	// Prefer the configured downloader/proxy: in many networks direct access
 	// to raw.githubusercontent.com is blocked or times out. Fall back to a
 	// direct attempt if the proxy is unavailable.
-	if u.dl != nil {
+	dl := u.downloader()
+	if dl != nil {
 		var buf bytes.Buffer
-		if _, err := u.dl.DownloadWithHeaders(ctx, downloadURL, &buf, limit, headers); err == nil {
+		if _, err := dl.DownloadWithHeaders(ctx, downloadURL, &buf, limit, headers); err == nil {
 			return buf.Bytes(), nil
 		} else if !rawMeta {
 			return nil, err
@@ -218,7 +227,7 @@ func (u *Updater) fetchBytes(ctx context.Context, rawURL string, limit int64, to
 			return b, nil
 		}
 	}
-	if u.dl == nil {
+	if u.downloader() == nil {
 		return nil, errs.New(errs.DownloadFailed, "update downloader is not configured")
 	}
 	return nil, errs.New(errs.DownloadFailed, "update metadata download failed")
@@ -290,7 +299,7 @@ func (u *Updater) signerKey(keys map[string]ed25519.PublicKey, id string) (ed255
 // upgrade path, and selects the artifact for platform. trustedKeys maps key
 // ids to Ed25519 public keys; source.TrustKeyID selects the metadata key.
 func (u *Updater) Check(ctx context.Context, source Source, currentVersion, platform string, trustedKeys map[string]ed25519.PublicKey) (*CheckResult, error) {
-	if u.dl == nil {
+	if u.downloader() == nil {
 		return nil, errs.New(errs.DownloadFailed, "update downloader is not configured")
 	}
 	if err := source.Validate(); err != nil {

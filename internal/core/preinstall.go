@@ -8,6 +8,7 @@ import (
 
 	"github.com/zhangsen0/nexpanel/internal/audit"
 	"github.com/zhangsen0/nexpanel/internal/capability"
+	"github.com/zhangsen0/nexpanel/internal/plugin/manifest"
 	"github.com/zhangsen0/nexpanel/internal/rbac"
 )
 
@@ -102,6 +103,92 @@ func (a *App) EnsurePreinstalledCorePlugins(ctx context.Context) error {
 		}
 	}
 	return firstErr
+}
+
+// EnsureUpdatedOfficialCorePlugins upgrades every installed official core
+// plugin to the latest compatible stable version from the trusted official
+// market. It is called automatically after the panel core version changes
+// (for example after an in-panel update), so core plugins stay in lockstep
+// with the panel. Administrator-removed plugins are not reinstalled.
+func (a *App) EnsureUpdatedOfficialCorePlugins(ctx context.Context) error {
+	if a == nil || a.Plugins == nil || a.Market == nil || a.Store == nil {
+		return errors.New("core plugin update requires the plugin and market services")
+	}
+	if _, e := a.Market.Refresh(ctx, "official"); e != nil {
+		return fmt.Errorf("refresh official market for core plugin update: %s", e.Message)
+	}
+	raw, e := a.Market.Plugins(ctx)
+	if e != nil {
+		return fmt.Errorf("list market plugins: %s", e.Message)
+	}
+	views, _ := raw.([]MarketPluginView)
+	byID := make(map[string]MarketPluginView, len(views))
+	for _, v := range views {
+		if v.SourceID == "official" {
+			byID[v.ID] = v
+		}
+	}
+	sc := capability.Context{
+		UserID: "system:core-update", Role: rbac.RoleOwner, RequestID: "core-update",
+		Capabilities: rbac.CapabilityMap(rbac.User{Role: rbac.RoleOwner}),
+	}
+	var firstErr error
+	for _, id := range preinstallCorePluginIDs {
+		entry, installed := a.Plugins.Get(id)
+		if !installed || entry == nil {
+			continue
+		}
+		current := entry.Manifest.Version
+		view, ok := byID[id]
+		if !ok {
+			continue
+		}
+		latest := ""
+		for _, v := range view.Versions {
+			if !v.Compatible || v.Channel != "stable" {
+				continue
+			}
+			if latest == "" || manifest.CompareSemver(v.Version, latest) > 0 {
+				latest = v.Version
+			}
+		}
+		if latest == "" || manifest.CompareSemver(latest, current) <= 0 {
+			continue
+		}
+		res, ie := a.Market.InstallOfficial(ctx, sc, id, latest, []string{"*"})
+		if ie != nil {
+			if firstErr == nil {
+				firstErr = fmt.Errorf("update core plugin %s to %s: %s", id, latest, ie.Message)
+			}
+			a.recordCoreUpdateAudit(id, latest, "failure", ie.Code)
+			if a.Log != nil {
+				a.Log.Warn("core plugin auto update failed", "plugin", id, "version", latest, "error", ie.Message)
+			}
+			continue
+		}
+		a.recordCoreUpdateAudit(id, latest, "success", "")
+		if a.Log != nil {
+			version := latest
+			if m, ok := res.(map[string]any); ok {
+				if v, ok := m["version"].(string); ok && v != "" {
+					version = v
+				}
+			}
+			a.Log.Info("auto updated core plugin", "plugin", id, "from", current, "to", version)
+		}
+	}
+	return firstErr
+}
+
+func (a *App) recordCoreUpdateAudit(id, version, result, code string) {
+	if a.Audit == nil {
+		return
+	}
+	a.Audit.Record(audit.Event{
+		Time: time.Now().UTC(), RequestID: "core-update", UserID: "system:core-update",
+		Role: string(rbac.RoleOwner), Capability: "plugin.update", Operation: "auto-update",
+		Target: id + "@" + version, Result: result, ErrorCode: code,
+	})
 }
 
 func (a *App) recordPreinstallAudit(id, result, code string) {

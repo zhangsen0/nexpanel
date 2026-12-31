@@ -2,11 +2,11 @@
 # NexPanel one-command installer for Linux.
 #
 # Usage (default GitHub mirror prefix):
-#   curl -fsSL https://gh-proxy.org/https://raw.githubusercontent.com/zhangsen0/nexpanel/main/install.sh | sudo sh
+#   curl -fsSL https://v4.gh-proxy.org/https://raw.githubusercontent.com/zhangsen0/nexpanel/main/install.sh | sudo sh
 #
 # Environment overrides:
 #   NEXPANEL_VERSION=0.1.17
-#   NEXPANEL_MIRROR=https://gh-proxy.org/   (or "direct" / empty for no prefix)
+#   NEXPANEL_MIRROR=https://v4.gh-proxy.org/${url}   (or "direct" / empty for no prefix)
 #   NEXPANEL_LOOPBACK_ONLY=1                 (disable the new external HTTPS default)
 #   NEXPANEL_PUBLIC_IP=203.0.113.10          (add the public IP to the TLS SAN)
 #   NEXPANEL_SAN=panel.example.com,203.0.113.10
@@ -23,7 +23,7 @@ set -eu
 
 VERSION="${NEXPANEL_VERSION:-0.1.17}"
 REPO="zhangsen0/nexpanel"
-MIRROR="${NEXPANEL_MIRROR:-https://gh-proxy.org/}"
+MIRROR="${NEXPANEL_MIRROR:-https://v4.gh-proxy.org/\${url}}"
 CONFIG="/etc/nexpanel/paneld.json"
 BINARY="/usr/local/bin/paneld"
 DATA_DIR="/var/lib/nexpanel"
@@ -67,6 +67,7 @@ esac
 
 case "$MIRROR" in
     ""|direct|none) MIRROR="" ;;
+    *'${url}'*) ;;
     */) ;;
     *) MIRROR="$MIRROR/" ;;
 esac
@@ -86,7 +87,11 @@ fetch() {
     url=$1
     out=$2
     if [ -n "$MIRROR" ]; then
-        if curl -fsSL --retry 2 --connect-timeout 15 --max-time 300 -o "$out" "${MIRROR}${url}" 2>/dev/null; then
+        case "$MIRROR" in
+            *'${url}'*) proxied=$(printf '%s' "$MIRROR" | sed "s|\${url}|$url|g") ;;
+            *) proxied="${MIRROR}${url}" ;;
+        esac
+        if curl -fsSL --retry 2 --connect-timeout 15 --max-time 300 -o "$out" "$proxied" 2>/dev/null; then
             return 0
         fi
         echo "mirror failed, trying direct GitHub URL..." >&2

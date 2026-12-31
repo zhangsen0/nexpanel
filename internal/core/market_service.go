@@ -147,9 +147,30 @@ func NewMarketService(cfg config.Config, st *storage.Store, plugins *manager.Man
 func convertProxies(in []config.Proxy) []proxy.Proxy {
 	out := make([]proxy.Proxy, 0, len(in))
 	for _, p := range in {
-		out = append(out, proxy.Proxy{ID: p.ID, Prefix: p.Prefix, Enabled: p.Enabled, Priority: p.Priority})
+		out = append(out, proxy.Proxy{
+			ID: p.ID, Prefix: p.Prefix, Enabled: p.Enabled, Priority: p.Priority,
+			Hosts: append([]string(nil), p.Hosts...), Username: p.Username, Password: p.Password,
+		})
 	}
 	return out
+}
+
+// UpdateDownloadConfig rebuilds the shared downloader and all market clients
+// after the administrator changes download proxy settings.
+func (s *MarketService) UpdateDownloadConfig(cfg config.Download) {
+	dl := newProxyDownloader(config.Config{Download: cfg})
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.cfg.Download = cfg
+	s.dl = dl
+	for id, st := range s.sources {
+		client, err := github.NewClient(st.Src, dl, github.ClientOptions{CacheDir: s.sourceCacheDir(id)})
+		if err != nil {
+			s.logError("rebuild market client failed", "source_id", id, "error", err)
+			continue
+		}
+		st.Client = client
+	}
 }
 
 func (s *MarketService) sourceCacheDir(id string) string {

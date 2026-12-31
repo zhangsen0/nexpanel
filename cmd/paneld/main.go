@@ -203,6 +203,32 @@ func serve(cfg config.Config, f flags) error {
 		app.Log.Warn("core plugin preinstall incomplete; will retry on next start", "error", err)
 	}
 	cancelEnsure()
+	// After the panel core version changes (for example the built-in updater
+	// replaced the binary), upgrade installed official core plugins to the
+	// latest compatible versions from the official market. Run this in the
+	// background so a slow mirror never delays panel startup; if it fails the
+	// marker stays at the old version and it retries on the next start.
+	var runState struct {
+		Version string `json:"version"`
+	}
+	prevVersion := ""
+	if ok, _ := app.Store.GetJSON("core.runtime", "last_version", &runState); ok {
+		prevVersion = runState.Version
+	}
+	if prevVersion == "" {
+		_ = app.Store.Put("core.runtime", "last_version", map[string]any{"version": config.Version})
+	} else if prevVersion != config.Version {
+		go func() {
+			upgradeCtx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+			defer cancel()
+			if err := app.EnsureUpdatedOfficialCorePlugins(upgradeCtx); err != nil {
+				app.Log.Warn("core plugin auto update incomplete; will retry on next start", "from", prevVersion, "to", config.Version, "error", err)
+				return
+			}
+			_ = app.Store.Put("core.runtime", "last_version", map[string]any{"version": config.Version})
+			app.Log.Info("core plugins auto updated after panel upgrade", "from", prevVersion, "to", config.Version)
+		}()
+	}
 	if bootstrapToken != "" {
 		app.SetBootstrapToken(bootstrapToken)
 	}
