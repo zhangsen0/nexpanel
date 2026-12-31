@@ -69,7 +69,7 @@ func TestProviderCapabilities(t *testing.T) {
 	s := MustHostAPISchema()
 	providerOps := map[string][]string{
 		"container.read":     {"status", "list", "inspect", "logs", "images", "volumes", "networks"},
-		"container.control":  {"start", "stop", "restart", "kill", "remove", "image_pull", "image_remove", "volume_create", "volume_remove", "network_create", "network_remove"},
+		"container.control":  {"start", "stop", "restart", "kill", "remove", "image_pull", "image_remove", "volume_create", "volume_remove", "network_create", "network_remove", "runtime_install", "runtime_mirrors"},
 		"container.create":   {"create", "run"},
 		"database.read":      {"engines", "databases", "tables", "users"},
 		"database.manage":    {"execute"},

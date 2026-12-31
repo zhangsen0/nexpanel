@@ -84,14 +84,23 @@ type commandResult struct {
 // shell. A non-zero exit becomes a structured errs.Error whose message is
 // derived only from classification markers, never from raw stderr.
 func (s *Service) execute(ctx context.Context, rt runtimeInfo, operation string, timeout time.Duration, argv []string, merge bool) (commandResult, *errs.Error) {
+	return s.executeEnv(ctx, rt, operation, timeout, runtimeEnvironment(), argv, merge)
+}
+
+// executeEnv is execute with an explicit environment. It is used by runtime
+// installation helpers which need extra variables such as DEBIAN_FRONTEND.
+func (s *Service) executeEnv(ctx context.Context, rt runtimeInfo, operation string, timeout time.Duration, env []string, argv []string, merge bool) (commandResult, *errs.Error) {
 	if timeout <= 0 {
 		timeout = s.commandTimeout
+	}
+	if env == nil {
+		env = runtimeEnvironment()
 	}
 	runCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
 	cmd := exec.CommandContext(runCtx, rt.path, argv...)
-	cmd.Env = runtimeEnvironment()
+	cmd.Env = env
 	cmd.Dir = toolWorkDir()
 	cmd.Stdin = nil
 	cmd.WaitDelay = waitDelay

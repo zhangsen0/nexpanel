@@ -23,7 +23,7 @@
 
   var PROTOCOL = 1;
   var BRIDGE_VERSION = "1.0.0";
-  var TIMEOUT_MS = 30000;
+  var TIMEOUT_MS = 300000;
   var MAX_ARGS_BYTES = 512 * 1024;
   var MAX_METHOD_LENGTH = 64;
   var METHOD_RE = /^[A-Za-z0-9_.\-]+$/;
@@ -197,7 +197,7 @@
       if (initInfo) entry.nonce = initInfo.nonce;
       pending.set(requestId, entry);
       entry.timer = setTimeout(function () {
-        var err = makeError("TIMEOUT", "插件调用超时（30 秒）", { request_id: requestId, retryable: true });
+        var err = makeError("TIMEOUT", "插件调用超时（300 秒）", { request_id: requestId, retryable: true });
         if (pending.has(requestId)) {
           pending.delete(requestId);
           emit("error", err);

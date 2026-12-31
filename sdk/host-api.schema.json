@@ -4507,6 +4507,73 @@
             "UNSUPPORTED",
             "OS_OPERATION_FAILED"
           ]
+        },
+        {
+          "name": "runtime_install",
+          "description": "Install Docker or Podman with the system package manager and start the Docker service when applicable.",
+          "args_schema": {
+            "type": "object",
+            "properties": {
+              "runtime": {
+                "type": "string",
+                "enum": [
+                  "docker",
+                  "podman"
+                ]
+              }
+            },
+            "additionalProperties": false
+          },
+          "returns": "map",
+          "example_args": {
+            "runtime": "docker"
+          },
+          "errors": [
+            "CAPABILITY_DENIED",
+            "INVALID_ARGUMENT",
+            "UNSUPPORTED",
+            "OS_OPERATION_FAILED"
+          ]
+        },
+        {
+          "name": "runtime_mirrors",
+          "description": "Write Docker Hub registry mirrors into /etc/docker/daemon.json when Docker is the active runtime, preserving other Docker daemon settings.",
+          "args_schema": {
+            "type": "object",
+            "properties": {
+              "mirrors": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "ghcr_mirrors": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "mirrors"
+            ],
+            "additionalProperties": false
+          },
+          "returns": "map",
+          "example_args": {
+            "mirrors": [
+              "docker.m.daocloud.io",
+              "docker.1ms.run"
+            ],
+            "ghcr_mirrors": [
+              "ghcr.nju.edu.cn"
+            ]
+          },
+          "errors": [
+            "CAPABILITY_DENIED",
+            "INVALID_ARGUMENT",
+            "OS_OPERATION_FAILED"
+          ]
         }
       ],
       "examples": [

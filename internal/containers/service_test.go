@@ -454,8 +454,8 @@ func TestMinimalEnvironmentAndWorkingDir(t *testing.T) {
 	if lines[1] != "unset" {
 		t.Fatalf("secret env leaked into runtime command: %q", lines[1])
 	}
-	if lines[2] != fixedToolPath {
-		t.Fatalf("PATH = %q, want fixed %q", lines[2], fixedToolPath)
+	if lines[2] != fixedToolPath() {
+		t.Fatalf("PATH = %q, want fixed %q", lines[2], fixedToolPath())
 	}
 	if strings.Contains(lines[2], dir) {
 		t.Fatalf("tool dir leaked into PATH: %q", lines[2])

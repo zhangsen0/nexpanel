@@ -19,8 +19,10 @@ func (s *Service) Invoke(ctx context.Context, operation string, args map[string]
 ## Runtime discovery
 
 - Executables are searched by name (`docker`, then `podman`) in a fixed set of
-  system directories only:
-  `/usr/local/sbin`, `/usr/local/bin`, `/usr/sbin`, `/usr/bin`, `/sbin`, `/bin`.
+  system directories only. On Linux these are `/usr/local/sbin`, `/usr/local/bin`,
+  `/usr/sbin`, `/usr/bin`, `/sbin`, `/bin`; on Windows the fixed system and
+  Docker/Chocolatey install directories (including `%ProgramFiles%\Docker\Docker\resources\bin`,
+  `%ProgramData%\DockerDesktop\version-bin`) are searched for `docker.exe` / `podman.exe`.
 - The process `PATH` is **never** used for discovery.
 - When `Options.ToolDirs` is non-empty it replaces the system list. This exists
   for tests so a fake runtime can be injected without affecting production.
@@ -45,6 +47,8 @@ numbers). Unknown operations and unknown argument keys are rejected with
 | Operation | Arguments | Runtime argv | Result |
 |---|---|---|---|
 | `status` | none | `<rt> --version` | `{runtime, path, version}` |
+| `runtime_install` | `runtime` (`docker` \| `podman`, default `docker`) | 系统包管理器或 Docker 静态二进制 / Windows Docker Desktop | `{ok, runtime, installed, version, path, service_started, steps[], warning?}` |
+| `runtime_mirrors` | `mirrors` (string[]), `ghcr_mirrors` (string[]) | 写入 `/etc/docker/daemon.json`（Windows 为 `%ProgramData%\Docker\config\daemon.json`）并重启 Docker | `{ok, docker_configured, path, changed, restarted, warning?}` |
 | `list` | `all` (bool, default **true**), `limit` (int, 0..10000, 0 = no limit) | `<rt> ps [-a] --no-trunc --format '{{json .}}'` | `{runtime, containers: []map, count}` |
 | `images` | none | `<rt> images --no-trunc --format '{{json .}}'` | `{runtime, images: []map, count}` |
 | `volumes` | none | `<rt> volume ls --format '{{json .}}'` | `{runtime, volumes: []map, count}` |
@@ -196,3 +200,28 @@ environment, output caps, command timeouts and context cancellation.
 - No daemon discovery beyond invoking the selected CLI with its allowlisted
   environment; remote Docker/Podman endpoints are reachable only through the
   forwarded connection variables.
+
+
+## Runtime installation
+
+`runtime_install` supports:
+
+- Linux package managers: `apt-get` (docker.io/docker-ce/docker), `dnf`/`yum`
+  (Docker CE via the Aliyun mirror repo for CentOS/RHEL/Fedora families, with
+  distribution package fallbacks), `zypper` (openSUSE/SLES), `pacman`
+  (Arch/Manjaro), `apk` (Alpine), `emerge` (Gentoo), `xbps-install` (Void) and
+  `eopkg` (Solus).
+- Universal Linux fallback: if no package manager is available or installing
+  fails, Docker static binaries are downloaded (Aliyun Docker CE mirror), safely
+  extracted into `/usr/local/bin`, and systemd units are written when systemd is
+  PID 1.
+- Service management: `systemctl`, `service`, OpenRC (`rc-service`/`rc-update`),
+  runit (`sv`).
+- Windows: Docker Desktop via `winget`, Chocolatey, or the official Docker
+  Desktop installer (WSL2 backend), then starts the backend service / Docker
+  Desktop and waits for `docker info` to become ready.
+
+`runtime_mirrors` updates Docker's `registry-mirrors` while preserving all other
+keys in `daemon.json` and restarts Docker when the list changes. Docker requires
+mirror URLs with a scheme, so bare hosts are written as `https://<host>`.
+On Windows the file is written but Docker Desktop must be restarted to apply it.

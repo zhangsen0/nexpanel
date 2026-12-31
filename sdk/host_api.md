@@ -82,7 +82,7 @@ Declaring a capability in plugin.json is a request, not a grant. Installation re
 | `filesystem.hash` | low | false |  | linux/amd64, linux/arm64, windows/amd64 | `hash` |
 | `filesystem.transfer` | high | true |  | linux/amd64, linux/arm64, windows/amd64 | `create_download` `create_upload` |
 | `container.read` | low | false | plugin | linux/amd64, linux/arm64, windows/amd64 | `status` `list` `inspect` `logs` `images` `volumes` `networks` |
-| `container.control` | high | true | plugin | linux/amd64, linux/arm64, windows/amd64 | `start` `stop` `restart` `kill` `remove` `image_pull` `image_remove` `volume_create` `volume_remove` `network_create` `network_remove` |
+| `container.control` | high | true | plugin | linux/amd64, linux/arm64, windows/amd64 | `start` `stop` `restart` `kill` `remove` `image_pull` `image_remove` `volume_create` `volume_remove` `network_create` `network_remove` `runtime_install` `runtime_mirrors` |
 | `container.create` | high | true | plugin | linux/amd64, linux/arm64, windows/amd64 | `create` `run` |
 | `database.read` | low | false | plugin | linux/amd64, linux/arm64, windows/amd64 | `engines` `databases` `tables` `users` |
 | `database.manage` | high | true | plugin | linux/amd64, linux/arm64, windows/amd64 | `execute` |
@@ -1751,6 +1751,22 @@ Operations:
             "name": "backend"
           }`
   - Errors: `CAPABILITY_DENIED`, `INVALID_ARGUMENT`, `NOT_FOUND`, `UNSUPPORTED`, `OS_OPERATION_FAILED`
+- `runtime_install` — Install Docker or Podman with the system package manager and start the Docker service when applicable.
+  - Example args: `{
+            "runtime": "docker"
+          }`
+  - Errors: `CAPABILITY_DENIED`, `INVALID_ARGUMENT`, `UNSUPPORTED`, `OS_OPERATION_FAILED`
+- `runtime_mirrors` — Write Docker Hub registry mirrors into /etc/docker/daemon.json when Docker is the active runtime, preserving other Docker daemon settings.
+  - Example args: `{
+            "mirrors": [
+              "docker.m.daocloud.io",
+              "docker.1ms.run"
+            ],
+            "ghcr_mirrors": [
+              "ghcr.nju.edu.cn"
+            ]
+          }`
+  - Errors: `CAPABILITY_DENIED`, `INVALID_ARGUMENT`, `OS_OPERATION_FAILED`
 
 Example:
 

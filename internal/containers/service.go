@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"time"
 
@@ -28,19 +29,74 @@ const (
 
 	defaultCommandTimeout = 300 * time.Second
 	defaultMaxOutputBytes = int64(1 << 20) // 1 MiB
-	defaultWorkDir        = "/"
-	fixedToolPath         = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 )
 
-// systemToolDirs is the fixed directory allowlist searched for docker/podman.
-// The process PATH is deliberately never consulted.
-var systemToolDirs = []string{
-	"/usr/local/sbin",
-	"/usr/local/bin",
-	"/usr/sbin",
-	"/usr/bin",
-	"/sbin",
-	"/bin",
+// fixedToolPath is the fixed PATH supplied to runtime commands. The process
+// PATH is never inherited; on Windows the system and program directories are
+// used instead.
+func fixedToolPath() string {
+	if runtime.GOOS == "windows" {
+		sysRoot := os.Getenv("SystemRoot")
+		if sysRoot == "" {
+			sysRoot = `C:\Windows`
+		}
+		parts := []string{
+			filepath.Join(sysRoot, "System32"),
+			sysRoot,
+			filepath.Join(sysRoot, "System32", "Wbem"),
+		}
+		for _, key := range []string{"ProgramFiles", "ProgramFiles(x86)", "ProgramData"} {
+			if v := os.Getenv(key); v != "" {
+				parts = append(parts, v)
+			}
+		}
+		if pf := os.Getenv("ProgramFiles"); pf != "" {
+			parts = append(parts, filepath.Join(pf, "Docker", "Docker", "resources", "bin"))
+		}
+		return strings.Join(parts, ";")
+	}
+	return "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+}
+
+// defaultToolDirs is the fixed directory allowlist searched for docker/podman
+// and install tools. The process PATH is deliberately never consulted.
+func defaultToolDirs() []string {
+	if runtime.GOOS == "windows" {
+		dirs := []string{}
+		add := func(p string) {
+			if p != "" {
+				dirs = append(dirs, p)
+			}
+		}
+		if pf := os.Getenv("ProgramFiles"); pf != "" {
+			add(filepath.Join(pf, "Docker", "Docker", "resources", "bin"))
+			add(filepath.Join(pf, "Docker", "Docker"))
+		}
+		if pd := os.Getenv("ProgramData"); pd != "" {
+			add(filepath.Join(pd, "DockerDesktop", "version-bin"))
+			add(filepath.Join(pd, "chocolatey", "bin"))
+		}
+		if sysRoot := os.Getenv("SystemRoot"); sysRoot != "" {
+			add(filepath.Join(sysRoot, "System32"))
+		}
+		if la := os.Getenv("LOCALAPPDATA"); la != "" {
+			add(filepath.Join(la, "Microsoft", "WindowsApps"))
+		}
+		add(`C:\Program Files\Docker\Docker\resources\bin`)
+		add(`C:\Program Files\Docker\Docker`)
+		add(`C:\ProgramData\DockerDesktop\version-bin`)
+		add(`C:\ProgramData\chocolatey\bin`)
+		add(`C:\Windows\System32`)
+		return dirs
+	}
+	return []string{
+		"/usr/local/sbin",
+		"/usr/local/bin",
+		"/usr/sbin",
+		"/usr/bin",
+		"/sbin",
+		"/bin",
+	}
 }
 
 // runtimeNames lists the supported runtimes in preference order.
@@ -79,6 +135,9 @@ type Options struct {
 	// MaxOutputBytes bounds captured stdout/stderr per command. Zero means
 	// 1 MiB. Output beyond the limit is discarded and flagged as truncated.
 	MaxOutputBytes int64
+	// Root optionally prefixes configuration file paths written by runtime
+	// installation/mirror operations. It exists for tests; empty means "/".
+	Root string
 }
 
 // Service is the container.runtime implementation.
@@ -86,6 +145,7 @@ type Service struct {
 	toolDirs       []string
 	commandTimeout time.Duration
 	maxOutputBytes int64
+	root           string
 }
 
 // runtimeInfo identifies a detected runtime executable.
@@ -98,7 +158,7 @@ type runtimeInfo struct {
 func New(opts Options) *Service {
 	dirs := opts.ToolDirs
 	if len(dirs) == 0 {
-		dirs = systemToolDirs
+		dirs = defaultToolDirs()
 	}
 	toolDirs := make([]string, 0, len(dirs))
 	seen := make(map[string]bool, len(dirs))
@@ -129,6 +189,12 @@ func New(opts Options) *Service {
 		toolDirs:       toolDirs,
 		commandTimeout: timeout,
 		maxOutputBytes: maxOutput,
+		root: func() string {
+			if opts.Root == "" {
+				return ""
+			}
+			return filepath.Clean(opts.Root)
+		}(),
 	}
 }
 
@@ -184,22 +250,48 @@ func (s *Service) Invoke(ctx context.Context, operation string, args map[string]
 		return s.opCreateOrRun(ctx, "create", args)
 	case "run":
 		return s.opCreateOrRun(ctx, "run", args)
+	case "runtime_install":
+		return s.opRuntimeInstall(ctx, args)
+	case "runtime_mirrors":
+		return s.opRuntimeMirrors(ctx, args)
 	default:
 		return nil, errs.Invalid("unknown container runtime operation")
 	}
+}
+
+// executableNames returns candidate file names for a tool on the current OS.
+func executableNames(name string) []string {
+	if runtime.GOOS == "windows" && !strings.HasSuffix(strings.ToLower(name), ".exe") {
+		return []string{name + ".exe", name}
+	}
+	return []string{name}
+}
+
+// findExecutable searches the fixed tool directories for an executable regular
+// file. It never consults PATH or touches a daemon.
+func (s *Service) findExecutable(name string) (string, bool) {
+	names := executableNames(name)
+	for _, dir := range s.toolDirs {
+		for _, n := range names {
+			candidate := filepath.Join(dir, n)
+			st, err := os.Stat(candidate)
+			if err != nil || st.IsDir() {
+				continue
+			}
+			if runtime.GOOS == "windows" || st.Mode().IsRegular() && st.Mode().Perm()&0o111 != 0 {
+				return candidate, true
+			}
+		}
+	}
+	return "", false
 }
 
 // detectRuntime searches the fixed tool directories for docker, then podman.
 // It only checks for an executable regular file; it never touches a daemon.
 func (s *Service) detectRuntime() (runtimeInfo, bool) {
 	for _, name := range runtimeNames {
-		for _, dir := range s.toolDirs {
-			candidate := filepath.Join(dir, name)
-			st, err := os.Stat(candidate)
-			if err != nil || !st.Mode().IsRegular() || st.Mode().Perm()&0o111 == 0 {
-				continue
-			}
-			return runtimeInfo{name: name, path: candidate}, true
+		if p, ok := s.findExecutable(name); ok {
+			return runtimeInfo{name: name, path: p}, true
 		}
 	}
 	return runtimeInfo{}, false
@@ -223,8 +315,15 @@ func unsupportedRuntime() *errs.Error {
 
 // runtimeEnvironment builds the minimal environment for a runtime command.
 func runtimeEnvironment() []string {
-	env := []string{"PATH=" + fixedToolPath}
-	for _, key := range runtimeEnvAllowlist {
+	env := []string{"PATH=" + fixedToolPath()}
+	keys := runtimeEnvAllowlist
+	if runtime.GOOS == "windows" {
+		keys = append(append([]string(nil), runtimeEnvAllowlist...),
+			"SystemRoot", "SystemDrive", "ProgramFiles", "ProgramFiles(x86)", "ProgramData",
+			"USERPROFILE", "APPDATA", "LOCALAPPDATA", "TEMP", "TMP", "USERNAME", "COMPUTERNAME",
+			"ProgramW6432", "CommonProgramFiles")
+	}
+	for _, key := range keys {
 		if val, ok := os.LookupEnv(key); ok && val != "" {
 			env = append(env, key+"="+val)
 		}
@@ -234,10 +333,31 @@ func runtimeEnvironment() []string {
 
 // toolWorkDir returns the fixed working directory used for runtime commands.
 func toolWorkDir() string {
-	if st, err := os.Stat(defaultWorkDir); err == nil && st.IsDir() {
-		return defaultWorkDir
+	if runtime.GOOS == "windows" {
+		sysRoot := os.Getenv("SystemRoot")
+		if sysRoot == "" {
+			sysRoot = `C:\Windows`
+		}
+		if p := filepath.Join(sysRoot, "Temp"); dirExists(p) {
+			return p
+		}
+		if p := os.TempDir(); dirExists(p) {
+			return p
+		}
+		return ""
+	}
+	if dirExists("/") {
+		return "/"
 	}
 	return ""
+}
+
+func dirExists(p string) bool {
+	if p == "" {
+		return false
+	}
+	st, err := os.Stat(p)
+	return err == nil && st.IsDir()
 }
 
 func contextError(platform string, ctx context.Context) *errs.Error {
