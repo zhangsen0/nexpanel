@@ -323,6 +323,14 @@ func (s *Service) startDockerService(ctx context.Context, steps *[]installStep) 
 	if okStep {
 		return true, ""
 	}
+	// systemd may refuse to start after repeated restarts ("start-limit-hit").
+	// Clear the failed state once and retry before falling back.
+	if tool == "systemctl" {
+		_, _ = s.runInstallStep(ctx, steps, path, "service", "清理 Docker 服务失败计数", serviceRestartTimeout, []string{"reset-failed", "docker"}, nil)
+		if retryOK, _ := s.runInstallStep(ctx, steps, path, "service", "重新启动 Docker 服务", serviceRestartTimeout+60*time.Second, []string{"enable", "--now", "docker"}, nil); retryOK {
+			return true, ""
+		}
+	}
 	// Fall back across available service managers (for example systemd present
 	// but not PID 1 inside a container/older distro).
 	for _, fb := range []struct {
@@ -1057,6 +1065,11 @@ func (s *Service) opRuntimeMirrors(ctx context.Context, args map[string]any) (an
 			}
 			if len(argv) > 0 {
 				okStep, msg := s.runInstallStep(ctx, &[]installStep{}, toolPath, "service", "重启 Docker 服务", serviceRestartTimeout, argv, nil)
+				if !okStep && tool == "systemctl" {
+					// Clear systemd's restart rate limit (start-limit-hit) before retrying.
+					_, _ = s.runInstallStep(ctx, &[]installStep{}, toolPath, "service", "清理 Docker 服务失败计数", serviceRestartTimeout, []string{"reset-failed", "docker"}, nil)
+					okStep, msg = s.runInstallStep(ctx, &[]installStep{}, toolPath, "service", "重新启动 Docker 服务", serviceRestartTimeout, []string{"start", "docker"}, nil)
+				}
 				if okStep {
 					restarted = true
 				} else {
