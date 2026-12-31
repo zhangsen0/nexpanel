@@ -63,6 +63,9 @@ func main() {
 }
 
 func run() error {
+	if len(os.Args) > 1 && os.Args[1] == "uninstall" {
+		return runUninstall(os.Args[2:])
+	}
 	var f flags
 	fs := flag.NewFlagSet("paneld", flag.ContinueOnError)
 	fs.SetOutput(os.Stderr)

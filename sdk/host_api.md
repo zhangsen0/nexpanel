@@ -82,7 +82,7 @@ Declaring a capability in plugin.json is a request, not a grant. Installation re
 | `filesystem.hash` | low | false |  | linux/amd64, linux/arm64, windows/amd64 | `hash` |
 | `filesystem.transfer` | high | true |  | linux/amd64, linux/arm64, windows/amd64 | `create_download` `create_upload` |
 | `container.read` | low | false | plugin | linux/amd64, linux/arm64, windows/amd64 | `status` `list` `inspect` `logs` `images` `volumes` `networks` |
-| `container.control` | high | true | plugin | linux/amd64, linux/arm64, windows/amd64 | `start` `stop` `restart` `kill` `remove` `image_pull` `image_remove` `volume_create` `volume_remove` `network_create` `network_remove` `runtime_install` `runtime_mirrors` |
+| `container.control` | high | true | plugin | linux/amd64, linux/arm64, windows/amd64 | `start` `stop` `restart` `kill` `remove` `image_pull` `image_remove` `volume_create` `volume_remove` `network_create` `network_remove` `runtime_install` `runtime_mirrors` `runtime_pull_proxy_get` `runtime_pull_proxy_set` |
 | `container.create` | high | true | plugin | linux/amd64, linux/arm64, windows/amd64 | `create` `run` |
 | `database.read` | low | false | plugin | linux/amd64, linux/arm64, windows/amd64 | `engines` `databases` `tables` `users` |
 | `database.manage` | high | true | plugin | linux/amd64, linux/arm64, windows/amd64 | `execute` |
@@ -1767,6 +1767,15 @@ Operations:
             ]
           }`
   - Errors: `CAPABILITY_DENIED`, `INVALID_ARGUMENT`, `OS_OPERATION_FAILED`
+- `runtime_pull_proxy_get` — Read the Docker image pull proxy configuration (prefix registry mirror and/or HTTP proxy).
+  - Example args: `{}`
+  - Errors: `CAPABILITY_DENIED`, `INVALID_ARGUMENT`, `OS_OPERATION_FAILED`
+- `runtime_pull_proxy_set` — Save and apply the Docker image pull proxy configuration. Docker Hub images are rewritten through the prefix mirror (for example nginx:latest becomes v4.gh-proxy.org/docker/nginx:latest); HTTP proxy settings are written to the Docker systemd drop-in and Docker is restarted when changed.
+  - Example args: `{
+            "prefix": "https://v4.gh-proxy.org/${url}",
+            "allow_direct_fallback": true
+          }`
+  - Errors: `CAPABILITY_DENIED`, `INVALID_ARGUMENT`, `UNSUPPORTED`, `OS_OPERATION_FAILED`
 
 Example:
 

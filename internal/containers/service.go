@@ -27,7 +27,7 @@ const (
 	// capability is the core primitive implemented by this package.
 	capability = "container.runtime"
 
-	defaultCommandTimeout = 300 * time.Second
+	defaultCommandTimeout = 1800 * time.Second
 	defaultMaxOutputBytes = int64(1 << 20) // 1 MiB
 )
 
@@ -130,7 +130,7 @@ type Options struct {
 	// executables. It exists for tests. When empty, the fixed system tool
 	// directories are searched. Paths are never taken from PATH.
 	ToolDirs []string
-	// CommandTimeout bounds each runtime command. Zero means 300 seconds.
+	// CommandTimeout bounds each runtime command. Zero means 1800 seconds.
 	CommandTimeout time.Duration
 	// MaxOutputBytes bounds captured stdout/stderr per command. Zero means
 	// 1 MiB. Output beyond the limit is discarded and flagged as truncated.
@@ -254,6 +254,10 @@ func (s *Service) Invoke(ctx context.Context, operation string, args map[string]
 		return s.opRuntimeInstall(ctx, args)
 	case "runtime_mirrors":
 		return s.opRuntimeMirrors(ctx, args)
+	case "runtime_pull_proxy_get":
+		return s.opRuntimePullProxyGet(ctx, args)
+	case "runtime_pull_proxy_set":
+		return s.opRuntimePullProxySet(ctx, args)
 	default:
 		return nil, errs.Invalid("unknown container runtime operation")
 	}

@@ -1,5 +1,14 @@
 # NexPanel 更新日志
 
+## [0.1.22] - 2026-12-31
+
+- 修复「应用一键部署 → 镜像加速源」报 `CAPABILITY_DENIED: 当前插件未获得文件系统根目录授权`：`container.control.runtime_mirrors` 现在由核心容器 Provider 统一写入 `/etc/containers/registries.conf.d/999-nexpanel-mirrors.conf`，并在检测到 Docker 时继续同步写入 `/etc/docker/daemon.json` 与重启 Docker 服务，插件无需再申请文件系统根目录授权。
+- 镜像源地址在核心侧增加格式校验，禁止换行、引号等可注入配置的字符；容器镜像源配置仅在内容变化时原子写入。
+- 容器命令默认超时从 5 分钟提升到 30 分钟，插件 `timeout_ms` 上限同步提升到 1800000（30 分钟），修复首次拉取较大镜像（如 ghcr.io）时部署步骤报 `TASK_TIMEOUT: container runtime run timed out` 的问题。
+- 新增 Docker 拉取代理配置（`container.control.runtime_pull_proxy_get` / `runtime_pull_proxy_set`）：支持前缀镜像代理（默认 `https://v4.gh-proxy.org/${url}`，Docker Hub 镜像会改写为 `v4.gh-proxy.org/docker/<镜像>` 后拉取，例如 `nginx:latest` → `v4.gh-proxy.org/docker/nginx:latest`）、前缀账号密码（写入 Docker 凭据）、HTTP/HTTPS 代理（含账号密码，写入 Docker systemd 代理配置并重启服务）以及前缀失败时的直连回退。
+- `paneld uninstall` 命令支持完全卸载：停止并移除 NexPanel 服务、二进制、配置、TLS 证书、数据、日志、初始管理员密码文件与 7800 端口防火墙规则，支持 `--yes` 与 `--keep-data`。
+- `install.sh` 默认安装版本更新到 0.1.22。
+
 ## [0.1.21] - 2026-12-31
 
 - `system.service.control` 新增 `enable` / `disable` 动作（systemd），供插件让新建服务开机自启。

@@ -34,8 +34,21 @@ func splitCIDFile(t *testing.T, argv []string) ([]string, string) {
 	return out, cidPath
 }
 
+func noPullPrefixOptions(t *testing.T) Options {
+	t.Helper()
+	root := t.TempDir()
+	dir := filepath.Join(root, "etc/nexpanel")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "container-pull-proxy.json"), []byte(`{"prefix":"","allow_direct_fallback":true}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return Options{Root: root}
+}
+
 func TestCreateMinimal(t *testing.T) {
-	svc, logPath, _ := fakeService(t, "docker", cidLogScript, Options{})
+	svc, logPath, _ := fakeService(t, "docker", cidLogScript, noPullPrefixOptions(t))
 	res := wantMap(t, invokeOK(t, svc, "create", map[string]any{"image": "alpine:3.20"}))
 	if res["id"] != fakeContainerID || res["runtime"] != "docker" {
 		t.Fatalf("create result = %#v", res)
@@ -51,7 +64,7 @@ func TestCreateMinimal(t *testing.T) {
 }
 
 func TestRunMinimalIsDetached(t *testing.T) {
-	svc, logPath, _ := fakeService(t, "docker", cidLogScript, Options{})
+	svc, logPath, _ := fakeService(t, "docker", cidLogScript, noPullPrefixOptions(t))
 	res := wantMap(t, invokeOK(t, svc, "run", map[string]any{"image": "alpine:3.20"}))
 	if res["id"] != fakeContainerID {
 		t.Fatalf("run result = %#v", res)
@@ -122,7 +135,7 @@ func TestRunFullSpecArgv(t *testing.T) {
 }
 
 func TestCreateSeparatesCommandArgsAfterTerminator(t *testing.T) {
-	svc, logPath, _ := fakeService(t, "docker", cidLogScript, Options{})
+	svc, logPath, _ := fakeService(t, "docker", cidLogScript, noPullPrefixOptions(t))
 	_, err := svc.Invoke(testCtx, "create", map[string]any{
 		"image":   "alpine:3.20",
 		"command": []any{"-c", "echo hi"},

@@ -291,3 +291,49 @@ func TestEmbeddedCABundleIsUsable(t *testing.T) {
 		t.Fatal("embedded CA bundle could not be parsed")
 	}
 }
+
+func TestRuntimeMirrorsWritesContainersConfigWithoutDocker(t *testing.T) {
+	root := t.TempDir()
+	s := New(Options{ToolDirs: []string{t.TempDir()}, Root: root})
+	got, e := s.Invoke(context.Background(), "runtime_mirrors", map[string]any{
+		"mirrors":      []any{"https://docker.m.daocloud.io/", "docker.1ms.run"},
+		"ghcr_mirrors": []any{"ghcr.nju.edu.cn"},
+	})
+	if e != nil {
+		t.Fatal(e)
+	}
+	m := got.(map[string]any)
+	if m["ok"] != true || m["docker_configured"] != false || m["containers_configured"] != true || m["containers_changed"] != true {
+		t.Fatalf("unexpected result: %#v", m)
+	}
+	if m["containers_path"] != "/etc/containers/registries.conf.d/999-nexpanel-mirrors.conf" {
+		t.Fatalf("containers_path = %#v", m["containers_path"])
+	}
+	conf := filepath.Join(root, "etc/containers/registries.conf.d/999-nexpanel-mirrors.conf")
+	data, err := os.ReadFile(conf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(data)
+	for _, want := range []string{`location = "docker.io"`, `location = "docker.m.daocloud.io"`, `location = "ghcr.io"`, `location = "ghcr.nju.edu.cn"`} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("containers config missing %q:\n%s", want, text)
+		}
+	}
+	if strings.Contains(text, "https://") {
+		t.Fatalf("containers config should not contain scheme:\n%s", text)
+	}
+	got, e = s.Invoke(context.Background(), "runtime_mirrors", map[string]any{
+		"mirrors":      []any{"docker.m.daocloud.io", "docker.1ms.run"},
+		"ghcr_mirrors": []any{"ghcr.nju.edu.cn"},
+	})
+	if e != nil {
+		t.Fatal(e)
+	}
+	if got.(map[string]any)["containers_changed"] != false {
+		t.Fatalf("second write should be a no-op: %#v", got)
+	}
+	if _, e = s.Invoke(context.Background(), "runtime_mirrors", map[string]any{"mirrors": []any{"bad\"\nlocation"}}); e == nil || e.Code != "INVALID_ARGUMENT" {
+		t.Fatalf("expected invalid mirror rejection, got %#v", e)
+	}
+}

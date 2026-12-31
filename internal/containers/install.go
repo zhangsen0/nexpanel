@@ -1041,6 +1041,76 @@ func stringListArg(args map[string]any, key string) ([]string, *errs.Error) {
 	}
 }
 
+const containersMirrorsRelPath = "etc/containers/registries.conf.d/999-nexpanel-mirrors.conf"
+
+var validMirrorPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:\[\]/-]{1,252}$`)
+
+func normalizeContainersMirror(raw string) (string, bool) {
+	m := strings.TrimSpace(raw)
+	m = strings.TrimPrefix(m, "https://")
+	m = strings.TrimPrefix(m, "http://")
+	m = strings.TrimRight(m, "/")
+	if !validMirrorPattern.MatchString(m) {
+		return "", false
+	}
+	return m, true
+}
+
+func normalizeMirrorList(raw []string) ([]string, *errs.Error) {
+	out := make([]string, 0, len(raw))
+	for _, item := range raw {
+		m, ok := normalizeContainersMirror(item)
+		if !ok {
+			return nil, errs.Invalid("镜像源地址无效：%s", item)
+		}
+		out = append(out, m)
+	}
+	return out, nil
+}
+
+func renderContainersMirrors(mirrors, ghcrMirrors []string) string {
+	var b strings.Builder
+	b.WriteString("# Managed by NexPanel containers.app-store\n# Edit in NexPanel > 应用一键部署 > 镜像加速源\n[[registry]]\nlocation = \"docker.io\"\n")
+	for _, m := range mirrors {
+		b.WriteString("\n[[registry.mirror]]\nlocation = \"")
+		b.WriteString(m)
+		b.WriteString("\"\n")
+	}
+	b.WriteString("\n[[registry]]\nlocation = \"ghcr.io\"\n")
+	for _, m := range ghcrMirrors {
+		b.WriteString("\n[[registry.mirror]]\nlocation = \"")
+		b.WriteString(m)
+		b.WriteString("\"\n")
+	}
+	return b.String()
+}
+
+// writeContainersMirrors writes the shared containers/podman registry mirror
+// configuration. Doing this in the core provider keeps plugins independent of
+// filesystem root grants while still supporting both Docker and Podman hosts.
+func (s *Service) writeContainersMirrors(mirrors, ghcrMirrors []string) (string, bool, *errs.Error) {
+	path := s.hostPath("/" + containersMirrorsRelPath)
+	if runtime.GOOS == "windows" {
+		return "/" + containersMirrorsRelPath, false, nil
+	}
+	content := renderContainersMirrors(mirrors, ghcrMirrors)
+	if existing, err := os.ReadFile(path); err == nil && string(existing) == content {
+		return "/" + containersMirrorsRelPath, false, nil
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return "", false, errs.New(errs.OSOperationFailed, "无法创建容器镜像源配置目录")
+	}
+	tmp := path + ".nexpanel.tmp"
+	if err := os.WriteFile(tmp, []byte(content), 0o644); err != nil {
+		return "", false, errs.New(errs.OSOperationFailed, "无法写入容器镜像源配置文件")
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		_ = os.Remove(tmp)
+		return "", false, errs.New(errs.OSOperationFailed, "无法保存容器镜像源配置文件")
+	}
+	return "/" + containersMirrorsRelPath, true, nil
+}
+
 func (s *Service) opRuntimeMirrors(ctx context.Context, args map[string]any) (any, *errs.Error) {
 	if err := allowArgs("runtime_mirrors", args, "mirrors", "ghcr_mirrors"); err != nil {
 		return nil, err
@@ -1049,21 +1119,35 @@ func (s *Service) opRuntimeMirrors(ctx context.Context, args map[string]any) (an
 	if e != nil {
 		return nil, e
 	}
-	if _, e := stringListArg(args, "ghcr_mirrors"); e != nil {
+	ghcrMirrors, e := stringListArg(args, "ghcr_mirrors")
+	if e != nil {
+		return nil, e
+	}
+	if len(mirrors) == 0 {
+		return nil, errs.Invalid("mirrors 至少需要一个镜像源")
+	}
+	mirrors, e = normalizeMirrorList(mirrors)
+	if e != nil {
+		return nil, e
+	}
+	ghcrMirrors, e = normalizeMirrorList(ghcrMirrors)
+	if e != nil {
+		return nil, e
+	}
+	containersPath, containersChanged, e := s.writeContainersMirrors(mirrors, ghcrMirrors)
+	if e != nil {
 		return nil, e
 	}
 	rt, ok := s.detectRuntimeNamed("docker")
 	if !ok {
 		return map[string]any{
 			"ok": true, "docker_configured": false, "path": dockerDaemonConfigPath(),
+			"containers_configured": true, "containers_path": containersPath, "containers_changed": containersChanged,
 			"changed": false, "restarted": false,
-			"message": "未检测到 Docker，跳过 Docker 镜像源配置",
+			"message": "未检测到 Docker，已写入容器镜像源配置",
 		}, nil
 	}
 	path := s.dockerDaemonPath()
-	if len(mirrors) == 0 {
-		return nil, errs.Invalid("mirrors 至少需要一个镜像源")
-	}
 	dockerMirrors := dockerMirrorList(mirrors)
 	if len(dockerMirrors) == 0 {
 		return nil, errs.Invalid("mirrors 至少需要一个镜像源")
@@ -1123,6 +1207,7 @@ func (s *Service) opRuntimeMirrors(ctx context.Context, args map[string]any) (an
 	}
 	result := map[string]any{
 		"ok": true, "docker_configured": true, "path": path,
+		"containers_configured": true, "containers_path": containersPath, "containers_changed": containersChanged,
 		"changed": changed, "restarted": restarted,
 		"version": s.dockerVersion(ctx, rt.path),
 	}

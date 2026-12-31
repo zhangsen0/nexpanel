@@ -8,6 +8,17 @@
 
 ![插件市场](docs/screenshots/market.png)
 
+
+## 卸载
+
+完全卸载 NexPanel（停止并删除服务、`/usr/local/bin/paneld`、`/etc/nexpanel`、`/var/lib/nexpanel`、`/var/log/nexpanel`、防火墙 7800 端口规则等）：
+
+```sh
+sudo paneld uninstall --yes
+```
+
+不删除数据目录可使用 `sudo paneld uninstall --keep-data --yes`；不带 `--yes` 时会要求输入 `yes` 确认。
+
 ## 特性
 
 - **单二进制、零第三方 Go 依赖**：`CGO_ENABLED=0`，Go 标准库即可构建。

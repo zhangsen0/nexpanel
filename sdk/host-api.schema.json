@@ -4574,6 +4574,64 @@
             "INVALID_ARGUMENT",
             "OS_OPERATION_FAILED"
           ]
+        },
+        {
+          "name": "runtime_pull_proxy_get",
+          "description": "Read the Docker image pull proxy configuration (prefix registry mirror and/or HTTP proxy).",
+          "args_schema": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": false
+          },
+          "returns": "map",
+          "example_args": {},
+          "errors": [
+            "CAPABILITY_DENIED",
+            "INVALID_ARGUMENT",
+            "OS_OPERATION_FAILED"
+          ]
+        },
+        {
+          "name": "runtime_pull_proxy_set",
+          "description": "Save and apply the Docker image pull proxy configuration. Docker Hub images are rewritten through the prefix mirror (for example nginx:latest becomes v4.gh-proxy.org/docker/nginx:latest); HTTP proxy settings are written to the Docker systemd drop-in and Docker is restarted when changed.",
+          "args_schema": {
+            "type": "object",
+            "properties": {
+              "prefix": {
+                "type": "string"
+              },
+              "prefix_username": {
+                "type": "string"
+              },
+              "prefix_password": {
+                "type": "string"
+              },
+              "http_proxy": {
+                "type": "string"
+              },
+              "http_proxy_username": {
+                "type": "string"
+              },
+              "http_proxy_password": {
+                "type": "string"
+              },
+              "allow_direct_fallback": {
+                "type": "boolean"
+              }
+            },
+            "additionalProperties": false
+          },
+          "returns": "map",
+          "example_args": {
+            "prefix": "https://v4.gh-proxy.org/${url}",
+            "allow_direct_fallback": true
+          },
+          "errors": [
+            "CAPABILITY_DENIED",
+            "INVALID_ARGUMENT",
+            "UNSUPPORTED",
+            "OS_OPERATION_FAILED"
+          ]
         }
       ],
       "examples": [

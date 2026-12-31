@@ -436,10 +436,28 @@ func (s *Service) opImagePull(ctx context.Context, args map[string]any) (any, *e
 	if err != nil {
 		return nil, err
 	}
+	originalImage := name
+	cfg := s.loadPullProxyConfig()
+	if target, ok := rewritePullImage(cfg.Prefix, name); ok {
+		name = target
+	}
 	if _, err := s.execute(ctx, rt, "image_pull", 0, []string{"pull", name}, false); err != nil {
+		if name != originalImage && cfg.AllowDirectFallback && ctx.Err() == nil {
+			if _, retryErr := s.execute(ctx, rt, "image_pull", 0, []string{"pull", originalImage}, false); retryErr == nil {
+				result := resourceSuccess(rt, "image_pull", originalImage)
+				result["fallback"] = "direct"
+				return result, nil
+			} else {
+				return nil, retryErr
+			}
+		}
 		return nil, err
 	}
-	return resourceSuccess(rt, "image_pull", name), nil
+	result := resourceSuccess(rt, "image_pull", originalImage)
+	if name != originalImage {
+		result["pulled_image"] = name
+	}
+	return result, nil
 }
 
 func (s *Service) opImageRemove(ctx context.Context, args map[string]any) (any, *errs.Error) {
@@ -634,9 +652,25 @@ func (s *Service) opCreateOrRun(ctx context.Context, operation string, args map[
 	}
 	defer os.RemoveAll(tmpDir)
 	cidPath := filepath.Join(tmpDir, "cid")
+	originalImage := spec.image
+	cfg := s.loadPullProxyConfig()
+	usedPrefix := false
+	if target, ok := rewritePullImage(cfg.Prefix, spec.image); ok {
+		spec.image = target
+		usedPrefix = true
+	}
 	argv := buildContainerArgv(operation, spec, cidPath)
 	if _, err := s.execute(ctx, rt, operation, 0, argv, false); err != nil {
-		return nil, err
+		if usedPrefix && cfg.AllowDirectFallback && ctx.Err() == nil {
+			_ = os.Remove(cidPath)
+			spec.image = originalImage
+			argv = buildContainerArgv(operation, spec, cidPath)
+			if _, retryErr := s.execute(ctx, rt, operation, 0, argv, false); retryErr != nil {
+				return nil, retryErr
+			}
+		} else {
+			return nil, err
+		}
 	}
 	cidBytes, readErr := readBoundedFile(cidPath, maxCIDFileBytes)
 	if readErr != nil {
@@ -660,6 +694,9 @@ func (s *Service) opCreateOrRun(ctx context.Context, operation string, args map[
 	}
 	if spec.name != "" {
 		result["name"] = spec.name
+	}
+	if usedPrefix {
+		result["pulled_image"] = spec.image
 	}
 	return result, nil
 }
