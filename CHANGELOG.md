@@ -1,5 +1,12 @@
 # NexPanel 更新日志
 
+## [0.1.18] - 2026-12-31
+
+- 修复插件市场刷新/安装/更新在插件中心调用时固定约 5 秒超时（504 `PLUGIN_TIMEOUT`）的问题：`core.plugin-center` 插件调用超时由 5 秒提升到 300 秒。
+- 默认启用软件包安装能力（`allow_package_install` 默认 `true`，仍可在 `paneld.json` 显式设为 `false` 关闭），并在配置加载时保留显式关闭设置；修复 PHP 多版本管理点击「安装软件包」返回 `UNSUPPORTED: 管理员未启用软件安装能力` 的问题。
+- `web.php-manager` 插件调用超时由 5 秒提升到 300 秒，避免 `dnf`/`apt` 等真实软件包安装因耗时较长被中断。
+- 补齐真实服务链路测试覆盖：Nginx 站点管理、PHP-FPM、MariaDB、PostgreSQL、Redis、FirewallD 及插件市场安装/卸载均实际部署验证。
+
 ## [0.1.17] - 2026-12-31
 
 - Docker 安装（apt 系发行版）：显式安装 `docker-cli`，修复 Debian 13 / Ubuntu 上 `docker.io` 安装成功但系统中没有 `docker` 命令的问题。

@@ -72,7 +72,10 @@ type Config struct {
 	// get access only when explicitly listed in PluginFileRoots.
 	FileRoots       []string            `json:"file_roots,omitempty"`
 	PluginFileRoots map[string][]string `json:"plugin_file_roots,omitempty"`
-	// AllowPackageInstall enables the high-risk package.install capability.
+	// AllowPackageInstall enables the package.install capability used by
+	// plugins such as the PHP package installer. Enabled by default so the
+	// plugin UI works out of the box; administrators can set it to false in
+	// paneld.json to disable package installation.
 	AllowPackageInstall bool                   `json:"allow_package_install"`
 	Download            Download               `json:"download"`
 	HTTPProfiles        map[string]HTTPProfile `json:"http_profiles,omitempty"`
@@ -109,14 +112,15 @@ func Default() Config {
 			MaxPackageBytes: 512 * 1024 * 1024, AllowDirectFallback: true,
 			Proxies: []Proxy{},
 		},
-		SessionIdleMinutes: 30,
-		MaxJSONBodyBytes:   4 * 1024 * 1024,
-		AuditMemoryLimit:   2000,
-		JobLogLimitBytes:   8 * 1024 * 1024,
-		MemoryLimitBytes:   64 * 1024 * 1024,
-		OfficialMarketRepo: "https://github.com/zhangsen0/nexpanel-plugins",
-		OfficialMarketRef:  "main",
-		OfficialTrustKeyID: "nexpanel-2026",
+		AllowPackageInstall: true,
+		SessionIdleMinutes:  30,
+		MaxJSONBodyBytes:    4 * 1024 * 1024,
+		AuditMemoryLimit:    2000,
+		JobLogLimitBytes:    8 * 1024 * 1024,
+		MemoryLimitBytes:    64 * 1024 * 1024,
+		OfficialMarketRepo:  "https://github.com/zhangsen0/nexpanel-plugins",
+		OfficialMarketRef:   "main",
+		OfficialTrustKeyID:  "nexpanel-2026",
 		// Public half of the release signing key. The private key never ships
 		// in the repository or binary. Replace with the production key in the
 		// release pipeline via -ldflags or config.

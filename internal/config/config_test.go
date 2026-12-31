@@ -1,6 +1,10 @@
 package config
 
-import "testing"
+import (
+	"os"
+	"path/filepath"
+	"testing"
+)
 
 func TestSecurityDefaults(t *testing.T) {
 	c := Default()
@@ -22,5 +26,23 @@ func TestSecurityDefaults(t *testing.T) {
 	c.TLSKey = ""
 	if err := c.ValidateSecurity(); err == nil {
 		t.Fatal("cert without key must be rejected")
+	}
+}
+
+func TestAllowPackageInstallDefaultAndExplicitFalse(t *testing.T) {
+	if c := Default(); !c.AllowPackageInstall {
+		t.Fatal("package install should be enabled by default")
+	}
+	dir := t.TempDir()
+	path := filepath.Join(dir, "paneld.json")
+	if err := os.WriteFile(path, []byte(`{"allow_package_install":false}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c, created, err := Load(path)
+	if err != nil || !created {
+		t.Fatalf("load explicit false: created=%v err=%v", created, err)
+	}
+	if c.AllowPackageInstall {
+		t.Fatal("explicit allow_package_install=false must be preserved")
 	}
 }

@@ -72,7 +72,7 @@ func run() error {
 	fs.StringVar(&f.logDir, "log-dir", "", "log directory")
 	fs.StringVar(&f.tlsCert, "tls-cert", "", "TLS certificate PEM (required for non-loopback listeners)")
 	fs.StringVar(&f.tlsKey, "tls-key", "", "TLS private key PEM")
-	fs.BoolVar(&f.allowPkgInstall, "allow-package-install", false, "enable the high-risk package.install capability (Linux apt only)")
+	fs.BoolVar(&f.allowPkgInstall, "allow-package-install", false, "enable package.install capability (enabled by default; set allow_package_install=false in config to disable)")
 	fs.StringVar(&f.bootstrapToken, "bootstrap-token-file", "", "file containing a one-time owner bootstrap token")
 	fs.StringVar(&f.createUser, "create-user", "", "create an administrator account and exit")
 	fs.StringVar(&f.passwordFile, "password-file", "", "file containing the password for --create-user")
