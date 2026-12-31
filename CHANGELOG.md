@@ -1,5 +1,10 @@
 # NexPanel 更新日志
 
+## [0.1.24] - 2026-12-31
+
+- 容器网络与数据卷创建支持幂等：`network_create` / `volume_create` 遇到已存在的同名资源时先 inspect 确认并复用，不再返回 CONFLICT，修复应用一键部署失败后重试时的 `network_create failed: operation conflicts with the current state` 问题（配合 `containers.app-store` 1.2.6）。
+- `install.sh` 默认安装版本更新到 0.1.24。
+
 ## [0.1.23] - 2026-12-31
 
 - 新增容器镜像升级能力（`container.control.image_upgrade`）：按容器当前镜像拉取最新版，镜像有更新时保留原配置（端口、环境变量、数据卷、网络、重启策略等）重建容器，命名卷数据保留；镜像未变化时自动跳过，重建失败时尝试回滚旧镜像。

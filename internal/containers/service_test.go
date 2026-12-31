@@ -461,3 +461,28 @@ func TestMinimalEnvironmentAndWorkingDir(t *testing.T) {
 		t.Fatalf("tool dir leaked into PATH: %q", lines[2])
 	}
 }
+
+func TestCreateResourceIsIdempotentWhenAlreadyExists(t *testing.T) {
+	script := `echo "$*" >> {{LOG}}
+if [ "$2" = create ]; then echo "already exists" >&2; exit 1; fi
+if [ "$2" = inspect ]; then echo "[]"; exit 0; fi
+exit 1
+`
+	svc, logPath, _ := fakeService(t, "docker", script, Options{})
+	for _, tc := range []struct{ op, name string }{{"volume_create", "vol-existing"}, {"network_create", "net-existing"}} {
+		res := wantMap(t, invokeOK(t, svc, tc.op, map[string]any{"name": tc.name}))
+		if res["success"] != true || res["existed"] != true || res["name"] != tc.name || res["action"] != tc.op {
+			t.Fatalf("%s result = %#v", tc.op, res)
+		}
+	}
+	log := readArgv(t, logPath)
+	want := []string{"volume create vol-existing", "volume inspect vol-existing", "network create net-existing", "network inspect net-existing"}
+	if len(log) != len(want) {
+		t.Fatalf("argv log = %#v, want %#v", log, want)
+	}
+	for i := range want {
+		if log[i] != want[i] {
+			t.Fatalf("argv[%d] = %q, want %q", i, log[i], want[i])
+		}
+	}
+}

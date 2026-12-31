@@ -500,6 +500,14 @@ func (s *Service) opVolumeCreate(ctx context.Context, args map[string]any) (any,
 		return nil, err
 	}
 	if _, err := s.execute(ctx, rt, "volume_create", 0, []string{"volume", "create", name}, false); err != nil {
+		// Retrying a deployment may recreate an existing volume. Treat an
+		// existing volume (verified via inspect) as a successful no-op so
+		// steps after a partial failure can be resumed safely.
+		if _, inspectErr := s.execute(ctx, rt, "volume_create", 0, []string{"volume", "inspect", name}, false); inspectErr == nil {
+			out := resourceSuccess(rt, "volume_create", name)
+			out["existed"] = true
+			return out, nil
+		}
 		return nil, err
 	}
 	return resourceSuccess(rt, "volume_create", name), nil
@@ -530,6 +538,13 @@ func (s *Service) opNetworkCreate(ctx context.Context, args map[string]any) (any
 		return nil, err
 	}
 	if _, err := s.execute(ctx, rt, "network_create", 0, []string{"network", "create", name}, false); err != nil {
+		// Idempotent create: if the network already exists, allow deploy
+		// retries to continue instead of failing with CONFLICT.
+		if _, inspectErr := s.execute(ctx, rt, "network_create", 0, []string{"network", "inspect", name}, false); inspectErr == nil {
+			out := resourceSuccess(rt, "network_create", name)
+			out["existed"] = true
+			return out, nil
+		}
 		return nil, err
 	}
 	return resourceSuccess(rt, "network_create", name), nil
