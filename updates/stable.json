@@ -1,35 +1,35 @@
 {
   "schema_version": 1,
   "channel": "stable",
-  "version": "0.1.24",
-  "published_at": "2026-12-31T08:14:41Z",
+  "version": "0.1.25",
+  "published_at": "2026-12-31T08:26:51Z",
   "min_supported_version": "0.1.0",
   "artifacts": [
     {
       "os": "linux",
       "arch": "amd64",
-      "url": "https://github.com/zhangsen0/nexpanel/releases/download/v0.1.24/paneld-linux-amd64",
+      "url": "https://github.com/zhangsen0/nexpanel/releases/download/v0.1.25/paneld-linux-amd64",
       "size_bytes": 10547348,
-      "sha256": "84c4cd1a367fab21426d9248d2799c1f0f74db0e7df667cae00b42182dc649de",
-      "signature": "1h+Bf+dzC/F8oa2LYOf0/zNiHTheCVc1OLNaPmGvrcx6JASph4m5d5AqBEWC/WzJTo8il6ThlkvXu7PTVnO/Bw==",
+      "sha256": "2e64b49d67978825a75358528dddd204eab54d8827dd08621f98bcbf289f8538",
+      "signature": "7hZuWnE1dZI93vCme4nNCrc5NXlvjsmktiEigpN2/9fIwczNMOp/lDi9icjD2LzTo4kddL5c+zPWj6DHqwcaCw==",
       "key_id": "nexpanel-2026"
     },
     {
       "os": "linux",
       "arch": "arm64",
-      "url": "https://github.com/zhangsen0/nexpanel/releases/download/v0.1.24/paneld-linux-arm64",
+      "url": "https://github.com/zhangsen0/nexpanel/releases/download/v0.1.25/paneld-linux-arm64",
       "size_bytes": 9961620,
-      "sha256": "147e24593f76dac538099c4d9b876486d94a29ce0d93f7ed3d0ed36c02b64551",
-      "signature": "reDPTYuaLCj4sC1ab0ErDk948cqoxf4yAAylrbiHXykeCViy34e+zHYgNMhj5S5xVpq3FqhcCSDrjbRjtiPLCg==",
+      "sha256": "1c65c9b597750354dcd9a1bc931bc0da01554d59bd8e6fda484fd8a6d0b11fab",
+      "signature": "39Oy+JxxY2MQdxBYbj2UZkKazIS8u8Z7m0++eQGtAEJ3elsAb7tyob8RQRPfrKMsI/ysjhCZ/Lv+NfvJhQQ2Aw==",
       "key_id": "nexpanel-2026"
     },
     {
       "os": "windows",
       "arch": "amd64",
-      "url": "https://github.com/zhangsen0/nexpanel/releases/download/v0.1.24/paneld-windows-amd64.exe",
-      "size_bytes": 10780672,
-      "sha256": "325c86dda81b4253d53fa7bcbfe884c796c08767a8dc42c9d4584196b6e537fd",
-      "signature": "Z9/GB1U6KYOCKBdLoTvr4z7pTo1Q1GbtJn5UovMYFmE0BdL7Jwc4r3LgQd0TOL8L0hDyE35tDY0JTXXHxbQFDw==",
+      "url": "https://github.com/zhangsen0/nexpanel/releases/download/v0.1.25/paneld-windows-amd64.exe",
+      "size_bytes": 10782208,
+      "sha256": "5eb70299dcd505d4f59b768b1501ca8f42a04ad31eb95e86cc25a059c3e74167",
+      "signature": "+9JKmgu+zPBk/gRW1nTm4h6J1MBuJqfr9c29LvNgOS0I5maN+qxiHuP5XRuczMqdkpv+9uzrv49Q0VTA4EhGCQ==",
       "key_id": "nexpanel-2026"
     }
   ]

@@ -1,2 +1,2 @@
-- 容器网络与数据卷创建支持幂等：`network_create` / `volume_create` 遇到已存在的同名资源时先 inspect 确认并复用，不再返回 CONFLICT，修复应用一键部署失败后重试时的 `network_create failed: operation conflicts with the current state` 问题（配合 `containers.app-store` 1.2.6）。
-- `install.sh` 默认安装版本更新到 0.1.24。
+- 插件市场刷新在签名校验失败时自动带缓存绕过参数重试一次，修复刚发布插件后经前缀代理刷新出现 `PLUGIN_SIGNATURE_INVALID: market metadata signature verification failed`（代理缓存了不同时间的 `index.json` 与签名文件）的问题。
+- `install.sh` 默认安装版本更新到 0.1.25。
