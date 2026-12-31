@@ -5,7 +5,7 @@
 #   curl -fsSL https://gh-proxy.org/https://raw.githubusercontent.com/zhangsen0/nexpanel/main/install.sh | sudo sh
 #
 # Environment overrides:
-#   NEXPANEL_VERSION=0.1.10
+#   NEXPANEL_VERSION=0.1.11
 #   NEXPANEL_MIRROR=https://gh-proxy.org/   (or "direct" / empty for no prefix)
 #   NEXPANEL_LOOPBACK_ONLY=1                 (disable the new external HTTPS default)
 #   NEXPANEL_PUBLIC_IP=203.0.113.10          (add the public IP to the TLS SAN)
@@ -21,7 +21,7 @@
 # production. It never exposes a remote plaintext listener.
 set -eu
 
-VERSION="${NEXPANEL_VERSION:-0.1.10}"
+VERSION="${NEXPANEL_VERSION:-0.1.11}"
 REPO="zhangsen0/nexpanel"
 MIRROR="${NEXPANEL_MIRROR:-https://gh-proxy.org/}"
 CONFIG="/etc/nexpanel/paneld.json"

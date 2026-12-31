@@ -12,10 +12,13 @@ import (
 )
 
 const (
-	Version       = "0.1.0"
 	ProductName   = "NexPanel"
 	DefaultListen = "127.0.0.1:7800"
 )
+
+// Version is the running NexPanel core version. Release builds override it
+// with -ldflags "-X github.com/zhangsen0/nexpanel/internal/config.Version=<tag>".
+var Version = "0.1.0"
 
 type Proxy struct {
 	ID       string `json:"id"`
