@@ -21,7 +21,7 @@
 # production. It never exposes a remote plaintext listener.
 set -eu
 
-VERSION="${NEXPANEL_VERSION:-0.1.24}"
+VERSION="${NEXPANEL_VERSION:-0.1.25}"
 REPO="zhangsen0/nexpanel"
 MIRROR="${NEXPANEL_MIRROR:-https://v4.gh-proxy.org/\${url}}"
 CONFIG="/etc/nexpanel/paneld.json"

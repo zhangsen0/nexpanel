@@ -8,6 +8,8 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -176,9 +178,30 @@ func (c *Client) fetchIndexVerified(ctx context.Context) (*Index, []byte, []byte
 		return nil, nil, nil, err
 	}
 	if err := c.verifyCanonical(raw, sig); err != nil {
+		// Prefix proxies may cache index.json and its signature at slightly
+		// different times during a publish window, producing a mismatched
+		// pair. Retry once with a cache-busting query string before reporting
+		// a signature failure.
+		raw2, rerr := c.fetchSmall(ctx, cacheBustURL(indexURL), MaxIndexBytes)
+		sig2, serr := c.fetchSignatureBytes(ctx, cacheBustURL(sigURL))
+		if rerr == nil && serr == nil {
+			if idx2, perr := ParseIndex(raw2); perr == nil {
+				if verr := c.verifyCanonical(raw2, sig2); verr == nil {
+					return idx2, raw2, sig2, nil
+				}
+			}
+		}
 		return nil, nil, nil, err
 	}
 	return idx, raw, sig, nil
+}
+
+func cacheBustURL(u string) string {
+	sep := "?"
+	if strings.Contains(u, "?") {
+		sep = "&"
+	}
+	return u + sep + "nexpanel_ts=" + strconv.FormatInt(time.Now().UnixNano(), 10)
 }
 
 // FetchIndexSignature fetches and decodes the index signature file.

@@ -2,7 +2,7 @@
 # NexPanel 核心升级脚本（保留现有配置、证书、数据、日志与已装插件数据）
 #
 # 用法：
-#   sudo sh nexpanel-upgrade.sh                  # 升级到脚本默认版本（当前 0.1.24）
+#   sudo sh nexpanel-upgrade.sh                  # 升级到脚本默认版本（当前 0.1.25）
 #   sudo sh nexpanel-upgrade.sh 0.1.23           # 指定版本
 #   sudo NEXPANEL_VERSION=0.1.23 sh nexpanel-upgrade.sh
 #
@@ -17,7 +17,7 @@
 set -eu
 
 REPO="zhangsen0/nexpanel"
-VERSION="${1:-${NEXPANEL_VERSION:-0.1.24}}"
+VERSION="${1:-${NEXPANEL_VERSION:-0.1.25}}"
 MIRROR="${NEXPANEL_MIRROR:-https://v4.gh-proxy.org/\${url}}"
 BINARY="/usr/local/bin/paneld"
 BACKUP_KEEP="${NEXPANEL_KEEP_BACKUPS:-3}"
