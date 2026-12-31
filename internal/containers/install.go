@@ -470,7 +470,15 @@ func (s *Service) installDockerLinux(ctx context.Context, name string, steps *[]
 		triedPackageManager = true
 		ok, msg := s.installWithPackageManager(ctx, mgr, name, osr, steps)
 		if ok {
-			packaged = true
+			// Some distributions have a package that exits successfully but does
+			// not expose the expected CLI (broken/empty package, unusual layout).
+			// Only accept the package-manager result when the binary is usable;
+			// otherwise continue with the static binary fallback for Docker.
+			if _, found := s.detectRuntimeNamed(name); found {
+				packaged = true
+			} else {
+				pkgErr = "包管理器安装命令已完成，但未检测到 " + name + " 可执行文件"
+			}
 		} else {
 			pkgErr = msg
 		}
@@ -775,6 +783,9 @@ func (s *Service) installDockerStatic(ctx context.Context, steps *[]installStep)
 	if s.root == "" {
 		if ok, errMsg := writeSystemdUnitFiles("/etc/systemd/system"); ok {
 			*steps = append(*steps, installStep{Name: "写入 Docker systemd 服务", OK: true})
+			if tool, toolPath, ok := s.serviceTool(); ok && tool == "systemctl" {
+				_, _ = s.runInstallStep(ctx, steps, toolPath, "service", "重新加载 systemd 配置", 60*time.Second, []string{"daemon-reload"}, nil)
+			}
 		} else {
 			*steps = append(*steps, installStep{Name: "写入 Docker systemd 服务", OK: false, Detail: errMsg})
 		}
