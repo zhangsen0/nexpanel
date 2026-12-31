@@ -309,6 +309,28 @@ func (u *Updater) lockMutations() error {
 	return nil
 }
 
+// SyncState ensures the persisted installation state matches the currently
+// running binary version. Fresh installs (or binaries replaced by an external
+// installer) have no or stale state; without this, Apply refuses to run with
+// "current installation version is unknown".
+func (u *Updater) SyncState(currentVersion string) error {
+	if !semverRe.MatchString(currentVersion) {
+		return errs.Invalid("current version is not SemVer")
+	}
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	inst, err := u.loadState()
+	if err != nil {
+		return err
+	}
+	if inst.CurrentVersion == currentVersion {
+		return nil
+	}
+	inst.CurrentVersion = currentVersion
+	inst.UpdatedAt = nowUTC()
+	return u.store.Save(inst)
+}
+
 func (u *Updater) loadState() (*Installation, error) {
 	inst, err := u.store.Load()
 	if err != nil {

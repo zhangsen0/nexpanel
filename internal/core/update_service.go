@@ -73,6 +73,9 @@ func NewUpdateService(cfg config.Config, version, platform string, log *logging.
 	if err != nil {
 		return nil, err
 	}
+	if err := u.SyncState(version); err != nil && log != nil {
+		log.Warn("update state initialization failed", "error", err)
+	}
 	return &UpdateService{
 		cfg: cfg, version: version, platform: platform, up: u,
 		source: updater.Source{URL: cfg.UpdateMetadataURL, TrustKeyID: cfg.UpdateTrustKeyID, Channel: cfg.UpdateChannel},

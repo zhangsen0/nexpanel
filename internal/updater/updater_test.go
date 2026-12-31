@@ -711,3 +711,28 @@ func TestNewUpdaterValidation(t *testing.T) {
 		t.Fatalf("explicit updater rejected: %v", err)
 	}
 }
+
+func TestSyncStateInitializesInstallation(t *testing.T) {
+	store := NewMemoryStateStore()
+	u, err := NewUpdater(Options{RootDir: t.TempDir(), StateStore: store})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := u.SyncState("0.1.10"); err != nil {
+		t.Fatal(err)
+	}
+	inst, err := store.Load()
+	if err != nil || inst == nil || inst.CurrentVersion != "0.1.10" {
+		t.Fatalf("state = %#v, err=%v", inst, err)
+	}
+	if err := u.SyncState("0.1.11"); err != nil {
+		t.Fatal(err)
+	}
+	inst, _ = store.Load()
+	if inst.CurrentVersion != "0.1.11" {
+		t.Fatalf("current = %q", inst.CurrentVersion)
+	}
+	if err := u.SyncState("bad"); err == nil {
+		t.Fatal("invalid version accepted")
+	}
+}
