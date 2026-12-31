@@ -6,6 +6,8 @@ import (
 	"crypto/ed25519"
 	"errors"
 	"fmt"
+	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -170,18 +172,57 @@ func (u *Updater) auditEvent(ctx context.Context, action, version string, err er
 }
 
 func (u *Updater) fetchBytes(ctx context.Context, rawURL string, limit int64, token string) ([]byte, error) {
-	if u.dl == nil {
-		return nil, errs.New(errs.DownloadFailed, "update downloader is not configured")
-	}
 	var headers map[string]string
 	if token != "" {
 		headers = map[string]string{"Authorization": "Bearer " + token}
+	}
+	// Update metadata changes with every release; fetching raw.githubusercontent.com
+	// directly avoids stale edge caches on GitHub proxy mirrors (which can lag
+	// behind a fresh release). Fall back to the configured downloader/proxy if
+	// direct access is unavailable.
+	if strings.HasPrefix(rawURL, "https://raw.githubusercontent.com/") {
+		if b, ok := directFetchBytes(ctx, rawURL, limit, headers); ok {
+			return b, nil
+		}
+	}
+	if u.dl == nil {
+		return nil, errs.New(errs.DownloadFailed, "update downloader is not configured")
 	}
 	var buf bytes.Buffer
 	if _, err := u.dl.DownloadWithHeaders(ctx, rawURL, &buf, limit, headers); err != nil {
 		return nil, err
 	}
 	return buf.Bytes(), nil
+}
+
+func directFetchBytes(ctx context.Context, rawURL string, limit int64, headers map[string]string) ([]byte, bool) {
+	if limit <= 0 {
+		return nil, false
+	}
+	reqCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, rawURL, nil)
+	if err != nil {
+		return nil, false
+	}
+	for k, v := range headers {
+		req.Header.Set(k, v)
+	}
+	req.Header.Set("Cache-Control", "no-cache")
+	client := &http.Client{Timeout: 20 * time.Second}
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, false
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, false
+	}
+	data, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
+	if err != nil || int64(len(data)) > limit {
+		return nil, false
+	}
+	return data, true
 }
 
 func (u *Updater) signerKey(keys map[string]ed25519.PublicKey, id string) (ed25519.PublicKey, error) {
