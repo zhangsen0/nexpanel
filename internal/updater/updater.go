@@ -173,6 +173,16 @@ func (u *Updater) auditEvent(ctx context.Context, action, version string, err er
 	u.audit.Record(ctx, ev)
 }
 
+// FetchText retrieves optional auxiliary text (for example release notes)
+// using the same direct-first fetch path as update metadata.
+func (u *Updater) FetchText(ctx context.Context, rawURL string, limit int64) (string, error) {
+	b, err := u.fetchBytes(ctx, rawURL, limit, "")
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(string(b)), nil
+}
+
 func (u *Updater) fetchBytes(ctx context.Context, rawURL string, limit int64, token string) ([]byte, error) {
 	var headers map[string]string
 	if token != "" {

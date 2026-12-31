@@ -93,6 +93,11 @@ func (s *UpdateService) Check(ctx context.Context) (any, *errs.Error) {
 	if err != nil {
 		return nil, errs.Wrap(err)
 	}
+	if res != nil {
+		if notes, nerr := s.up.FetchText(ctx, s.source.URL+".notes", 64<<10); nerr == nil {
+			res.ReleaseNotes = notes
+		}
+	}
 	return res, nil
 }
 

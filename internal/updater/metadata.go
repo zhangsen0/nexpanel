@@ -270,6 +270,10 @@ type CheckResult struct {
 	Artifact        *Artifact `json:"artifact,omitempty"`
 	UpdateAvailable bool      `json:"update_available"`
 	CurrentVersion  string    `json:"current_version"`
+	// ReleaseNotes is optional, unsigned display text fetched alongside the
+	// signed metadata (from <metadata-url>.notes) so changelogs never alter
+	// the strict signed metadata schema.
+	ReleaseNotes string `json:"release_notes,omitempty"`
 }
 
 func sameArtifact(a, b Artifact) bool {
